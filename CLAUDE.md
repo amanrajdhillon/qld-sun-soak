@@ -66,8 +66,8 @@ Rooftop solar is reshaping Queensland's daytime grid. Midday operational demand 
 
 | Layer | Choice |
 |---|---|
-| Language | Python 3.12, in a virtual environment (`.venv`) |
-| Data | `pandas`, `requests` or the official `openelectricity` Python client, `pyarrow` (Parquet) |
+| Language | Python 3.13, in a virtual environment (`.venv`) |
+| Data | `pandas`, `requests` (NEMWEB downloads), `pyarrow` (Parquet) |
 | Storage | Azure Blob Storage (`azure-storage-blob`) |
 | Dashboard | Streamlit (+ Plotly or Altair for charts) |
 | Automation / CI/CD | GitHub Actions (daily cron + deploy on push to `main`) |
@@ -98,6 +98,8 @@ qld-grid-pulse/
 
 ## 5. Data sources
 
+> **In use: AEMO NEMWEB** (decided 2026-11-11, see Decisions log). Open Electricity is not used for now.
+
 - **Primary: Open Electricity** (formerly OpenNEM), https://platform.openelectricity.org.au/, docs at https://docs.openelectricity.org.au/. Python client: `pip install openelectricity`. Needs an API key (`OPENELECTRICITY_API_KEY` in `.env`); sign-ups may be waitlisted. **License: CC BY-NC 4.0**, so attribution is required and use must be non-commercial. Check the docs for the exact metric and fuel-tech names; don't guess them.
 - **Fallback: AEMO NEMWEB**, https://nemweb.com.au: public CSV/zip market files, no key needed but harder to parse. Check AEMO's copyright and use terms before republishing.
 - **Context:** AEMO Minimum System Load page and the Quarterly Energy Dynamics reports (aemo.com.au).
@@ -125,12 +127,12 @@ qld-grid-pulse/
 ## 7. Milestones and checklist
 
 ### Milestone 0: setup
-- [ ] Git, Python 3.12 and Claude Code installed; `git --version`, `python --version`, `claude --version` all work
-- [ ] Project folder opened in VS Code; this CLAUDE.md in place
-- [ ] Virtual environment created; `requirements.txt` started
-- [ ] `.gitignore` and `.env.example` created **before** the first commit
-- [ ] `git init`, first commit, empty GitHub repo created, first push
-- [ ] Open Electricity API key requested (or decision made to use NEMWEB)
+- [x] Git, Python 3.13 and Claude Code installed; `git --version`, `python --version` work (Claude Code runs in the desktop app; the `claude` CLI isn't needed)
+- [x] Project folder opened in VS Code; this CLAUDE.md in place
+- [x] Virtual environment created; `requirements.txt` started
+- [x] `.gitignore` and `.env.example` created **before** the first commit
+- [x] `git init`, first commit, empty GitHub repo created, first push
+- [x] Open Electricity API key requested (or decision made to use NEMWEB) → using NEMWEB
 
 ### Milestone 1: fetch one day locally
 - [ ] `src/fetch.py` gets yesterday's QLD1 price, demand and generation by fuel tech
@@ -183,10 +185,16 @@ The pipeline is a **radial feeder**:
 ## 9. Decisions log
 _Add dated entries as decisions are made (e.g. "2026-11-xx: using NEMWEB because API key waitlisted")._
 
--
+- 2026-11-11: **Python 3.13** (my default install) instead of 3.12. GitHub Actions and App Service must pin 3.13 too.
+- 2026-11-11: **Data source is AEMO NEMWEB**, not Open Electricity (public files, no API key needed).
+- 2026-11-11: For Milestones 1–3 I download the NEMWEB zips by hand into `data/raw/`. In Milestone 5, `fetch.py` must download them itself so the daily run is automatic.
+- 2026-11-11: Package versions are pinned with `==` in `requirements.txt`.
+- 2026-11-11: GitHub repo `amanrajdhillon/qld-grid-pulse` starts **private**; make it public before sharing (Milestone 7).
+- 2026-11-11: Personal working preferences moved to user-level `~/.claude/CLAUDE.md`; this file keeps project rules only.
+- 2026-11-11: `.claude/settings.local.json` (personal Claude Code permissions) is git-ignored.
 
 ## 10. Open questions
 _Things to check or decide later._
 
 - Does zero price count as a "negative-price interval"? (Decide and document.)
-- Does the Open Electricity interval timestamp mark the start or the end of the interval?
+- Does the NEMWEB interval timestamp mark the start or the end of the interval? (Check AEMO's docs in Milestone 1.)

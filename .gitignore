@@ -1,0 +1,21 @@
+# Files and folders git should never track or upload to GitHub.
+
+# --- Secrets (never commit!) ---
+.env
+
+# --- Python virtual environment (rebuild from requirements.txt) ---
+.venv/
+
+# --- Python cache files (auto-generated) ---
+__pycache__/
+*.pyc
+
+# --- Data (local scratch only; NEMWEB zips, CSV/Parquet outputs) ---
+data/
+*.zip
+
+# --- Editor / OS clutter ---
+.vscode/
+.claude/settings.local.json
+Thumbs.db
+desktop.ini

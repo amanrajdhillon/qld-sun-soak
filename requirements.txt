@@ -1,0 +1,8 @@
+# Packages this project needs. Install with:
+#   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+# Versions are pinned (==) so local, GitHub Actions and Azure all get the same ones.
+
+pandas==3.1.1          # tables of data (DataFrames)
+pyarrow==26.0.1        # read/write Parquet files
+requests==2.34.2       # download files over HTTP (NEMWEB)
+python-dotenv==1.2.4   # load secrets from .env into environment variables

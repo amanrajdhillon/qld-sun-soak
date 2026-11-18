@@ -137,7 +137,7 @@ qld-grid-pulse/
 ### Milestone 1: fetch one day locally
 - [ ] `src/fetch.py` gets yesterday's QLD1 price, demand and generation by fuel tech
 - [ ] Data saved to `data/` as CSV; I've opened it and sanity-checked the values (e.g. midday demand dip, negative prices)
-- [ ] Basic logging: what was fetched, row counts, any errors
+- [x] Basic logging: what was fetched, row counts, any errors
 
 ### Milestone 2: clean and explore
 - [ ] `src/clean.py` produces a tidy table (one row per interval, clear column names and units, Brisbane timezone)
@@ -192,9 +192,15 @@ _Add dated entries as decisions are made (e.g. "2026-11-xx: using NEMWEB because
 - 2026-11-11: GitHub repo `amanrajdhillon/qld-grid-pulse` starts **private**; make it public before sharing (Milestone 7).
 - 2026-11-11: Personal working preferences moved to user-level `~/.claude/CLAUDE.md`; this file keeps project rules only.
 - 2026-11-11: `.claude/settings.local.json` (personal Claude Code permissions) is git-ignored.
+- 2026-11-14: **"Yesterday" = calendar day 00:00–24:00 Brisbane time**, not the AEMO market day (04:00–04:00). So one day needs **two** `Daily_Reports` zips (yesterday's and the day before's market day).
+- 2026-11-18: **Demand = 5-min `TOTALDEMAND`** (DREGION table in `PUBLIC_DAILY`), labelled "dispatch demand", not AEMO's official operational demand (that file is 30-min only).
+- 2026-11-18: **Unit output = `INITIALMW`** (DUNIT table): MW at the start of the interval, negative when a battery charges (AEMO data model). Use table **v3**; `PUBLIC_DAILY` also contains v2.
+- 2026-11-18: **Rooftop PV = `ROOFTOP.ACTUAL`, type MEASUREMENT**, 30-min, `INTERVAL_DATETIME` = interval end (AEMO data model). Weekly archive zips cover 7 days.
+- 2026-11-18: **Fuel types from AEMO's "NEM Registration and Exemption List.xlsx"**, sheet "PU and Scheduled Loads", column `Fuel Source - Primary`. Added `openpyxl` to read it. Labels need `.strip()` (stray spaces).
+- 2026-11-18: Wivenhoe `PUMP1`/`PUMP2` are **loads** (pumped hydro pumping, fuel "-"); don't count them as generation in Milestone 2.
 
 ## 10. Open questions
 _Things to check or decide later._
 
 - Does zero price count as a "negative-price interval"? (Decide and document.)
-- Does the NEMWEB interval timestamp mark the start or the end of the interval? (Check AEMO's docs in Milestone 1.)
+- ~~Does the NEMWEB interval timestamp mark the start or the end of the interval?~~ **Answered 2026-11-18: end of interval.** `SETTLEMENTDATE` starts at 04:05 in the docs and in the data; rooftop PV's `INTERVAL_DATETIME` is "time ending" per the data model.

@@ -140,9 +140,9 @@ qld-grid-pulse/
 - [x] Basic logging: what was fetched, row counts, any errors
 
 ### Milestone 2: clean and explore
-- [ ] `src/clean.py` produces a tidy table (one row per interval, clear column names and units, Brisbane timezone)
-- [ ] Simple validation checks: no duplicate intervals, expected 288 intervals a day, flag gaps
-- [ ] Daily metrics computed: minimum demand and its time, % of intervals with negative prices, solar share, battery charge vs discharge MWh
+- [x] `src/clean.py` produces a tidy table (one row per interval, clear column names and units, Brisbane timezone)
+- [x] Simple validation checks: no duplicate intervals, expected 288 intervals a day, flag gaps
+- [x] Daily metrics computed: minimum demand and its time, % of intervals with negative prices, solar share, battery charge vs discharge MWh
 
 ### Milestone 3: dashboard (local)
 - [ ] `app/dashboard.py` runs with `streamlit run app/dashboard.py`
@@ -198,9 +198,16 @@ _Add dated entries as decisions are made (e.g. "2026-11-xx: using NEMWEB because
 - 2026-11-18: **Rooftop PV = `ROOFTOP.ACTUAL`, type MEASUREMENT**, 30-min, `INTERVAL_DATETIME` = interval end (AEMO data model). Weekly archive zips cover 7 days.
 - 2026-11-18: **Fuel types from AEMO's "NEM Registration and Exemption List.xlsx"**, sheet "PU and Scheduled Loads", column `Fuel Source - Primary`. Added `openpyxl` to read it. Labels need `.strip()` (stray spaces).
 - 2026-11-18: Wivenhoe `PUMP1`/`PUMP2` are **loads** (pumped hydro pumping, fuel "-"); don't count them as generation in Milestone 2.
+- 2026-11-18: **Negative-price interval = `RRP <= 0`** (zero counts), matching the problem statement and AEMO QED's "negative or zero" framing. Dashboard label: "Intervals at or below $0/MWh"; a strictly negative (`RRP < 0`) count may be shown as a secondary number.
+- 2026-11-18: **Rooftop PV onto 5-min:** each 30-min value is repeated for the 6 five-min intervals it covers (interval ending 10:05 takes the half-hour ending 10:30). Keeps daily MWh unchanged.
+- 2026-11-18: **Supply = generating units + rooftop PV** (coal, gas, hydro, wind, utility solar, other). Battery discharge is **not** supply (stored energy, would double count); imports excluded. Solar share = (rooftop + utility solar) / supply, energy-weighted for the daily figure.
+- 2026-11-18: **"Load" units report positive MW while consuming.** Battery Load units (e.g. `KEPBL1`) → `battery_charge_mw`; other loads (Wivenhoe `PUMP1`/`PUMP2`) → `scheduled_load_mw`, not supply. Bidirectional batteries are split by sign. Small negative generator readings are set to 0.
+- 2026-11-18: **Fuel groups:** Black Coal → coal; Natural Gas + Coal Seam Methane → gas; Kerosene (Mt Stuart) → other. Unrecognised labels → other, with a WARNING.
+- 2026-11-18: **Validation trips** (error, nothing saved) on duplicates, missing intervals or blank values; it doesn't just warn.
+- 2026-11-18: **Limitation:** 25 QLD units (~620 MW registered: small non-scheduled bagasse/gas units, plus one battery not yet in dispatch) aren't in the 5-min dispatch data, so they're missing from the fuel mix.
 
 ## 10. Open questions
 _Things to check or decide later._
 
-- Does zero price count as a "negative-price interval"? (Decide and document.)
+- ~~Does zero price count as a "negative-price interval"?~~ **Answered 2026-11-18: yes, `RRP <= 0`** (see Decisions log).
 - ~~Does the NEMWEB interval timestamp mark the start or the end of the interval?~~ **Answered 2026-11-18: end of interval.** `SETTLEMENTDATE` starts at 04:05 in the docs and in the data; rooftop PV's `INTERVAL_DATETIME` is "time ending" per the data model.

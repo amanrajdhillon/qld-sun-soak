@@ -101,7 +101,7 @@ qld-grid-pulse/
 > **In use: AEMO NEMWEB** (decided 2026-11-11, see Decisions log). Open Electricity is not used for now.
 
 - **Primary: Open Electricity** (formerly OpenNEM), https://platform.openelectricity.org.au/, docs at https://docs.openelectricity.org.au/. Python client: `pip install openelectricity`. Needs an API key (`OPENELECTRICITY_API_KEY` in `.env`); sign-ups may be waitlisted. **License: CC BY-NC 4.0**, so attribution is required and use must be non-commercial. Check the docs for the exact metric and fuel-tech names; don't guess them.
-- **Fallback: AEMO NEMWEB**, https://nemweb.com.au: public CSV/zip market files, no key needed but harder to parse. Check AEMO's copyright and use terms before republishing.
+- **Fallback: AEMO NEMWEB**, https://nemweb.com.au: public CSV/zip market files, no key needed but harder to parse. Check AEMO's copyright and use terms before republishing. **Checked 2026-11-18:** AEMO's Copyright Permissions page (aemo.com.au/privacy-and-legal-notices/copyright-permissions) allows use for any purpose with accurate and appropriate attribution to the material and AEMO as author; no specific permission needed.
 - **Context:** AEMO Minimum System Load page and the Quarterly Energy Dynamics reports (aemo.com.au).
 
 ### Domain conventions (important)
@@ -145,9 +145,9 @@ qld-grid-pulse/
 - [x] Daily metrics computed: minimum demand and its time, % of intervals with negative prices, solar share, battery charge vs discharge MWh
 
 ### Milestone 3: dashboard (local)
-- [ ] `app/dashboard.py` runs with `streamlit run app/dashboard.py`
-- [ ] Four views: demand trough, negative-price %, solar share, battery charge/discharge
-- [ ] Data attribution shown in the app footer
+- [x] `app/dashboard.py` runs with `streamlit run app/dashboard.py`
+- [x] Four views: demand trough, negative-price %, solar share, battery charge/discharge
+- [x] Data attribution shown in the app footer
 
 ### Milestone 4: Azure Blob Storage
 - [ ] Resource group and storage account created in the Azure Portal (I do this myself; explain the steps)
@@ -205,6 +205,9 @@ _Add dated entries as decisions are made (e.g. "2026-11-xx: using NEMWEB because
 - 2026-11-18: **Fuel groups:** Black Coal → coal; Natural Gas + Coal Seam Methane → gas; Kerosene (Mt Stuart) → other. Unrecognised labels → other, with a WARNING.
 - 2026-11-18: **Validation trips** (error, nothing saved) on duplicates, missing intervals or blank values; it doesn't just warn.
 - 2026-11-18: **Limitation:** 25 QLD units (~620 MW registered: small non-scheduled bagasse/gas units, plus one battery not yet in dispatch) aren't in the 5-min dispatch data, so they're missing from the fuel mix.
+- 2026-11-18: **Charts with Plotly** (`plotly.graph_objects`), dashboard with Streamlit; both pinned in `requirements.txt`. Data loading lives in `load_metrics()` / `load_day()` in `app/dashboard.py`, so Milestone 4 only swaps those to Blob.
+- 2026-11-18: **Dashboard footer attribution:** "Source: Australian Energy Market Operator (AEMO), NEMWEB: Daily Reports (PUBLIC_DAILY), Rooftop PV Actual, and the NEM Registration and Exemption List. © AEMO, used under AEMO's copyright permissions." Plus definitions and limitations.
+- 2026-11-18: `.claude/launch.json` (Claude's preview config for Streamlit) is git-ignored.
 
 ## 10. Open questions
 _Things to check or decide later._

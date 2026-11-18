@@ -17,5 +17,6 @@ data/
 # --- Editor / OS clutter ---
 .vscode/
 .claude/settings.local.json
+.claude/launch.json
 Thumbs.db
 desktop.ini

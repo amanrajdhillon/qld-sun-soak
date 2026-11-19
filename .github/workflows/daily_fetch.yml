@@ -1,0 +1,59 @@
+# Daily fetch: every morning, download yesterday's QLD1 data from NEMWEB, clean it,
+# and save it to Azure Blob Storage. In the feeder analogy, this is the time-switch relay.
+#
+# Runs automatically at 06:00 Brisbane time, or by hand: Actions tab -> Daily fetch -> Run workflow.
+
+name: Daily fetch
+
+on:
+  schedule:
+    - cron: "0 20 * * *"   # 20:00 UTC = 06:00 Brisbane (AEST, UTC+10, no daylight saving)
+  workflow_dispatch:         # the manual "Run workflow" button
+    inputs:
+      date:
+        description: "Brisbane calendar day, YYYY-MM-DD (leave blank for yesterday)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read             # the job only needs to read the code
+
+concurrency:
+  group: daily-fetch         # never run two copies at once
+  cancel-in-progress: false
+
+jobs:
+  fetch-clean-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      STORAGE_BACKEND: blob
+      AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
+      AZURE_STORAGE_CONTAINER: grid-pulse
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install packages
+        run: pip install -r requirements.txt
+
+      - name: Pick the day
+        env:
+          INPUT_DATE: ${{ inputs.date }}
+        run: |
+          DAY="${INPUT_DATE:-$(TZ=Australia/Brisbane date -d yesterday +%F)}"
+          echo "DAY=$DAY" >> "$GITHUB_ENV"
+          echo "Processing $DAY (Brisbane calendar day)"
+
+      - name: Fetch from NEMWEB (and archive raw files to Blob)
+        run: python src/fetch.py --date "$DAY" --archive-raw
+
+      - name: Clean, validate and save to Blob
+        run: python src/clean.py --date "$DAY"

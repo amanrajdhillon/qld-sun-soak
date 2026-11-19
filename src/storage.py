@@ -4,8 +4,9 @@ The only module that knows WHERE files live. Everything else calls save_*/load_*
 plain file name like "daily_metrics.csv".
 
 Chosen by the STORAGE_BACKEND setting (in .env locally, app settings / secrets in the cloud):
-    local (default) -> data/processed/<name>
-    blob            -> <AZURE_STORAGE_CONTAINER>/processed/<name> in Azure
+    local (default) -> data/<folder>/<name>
+    blob            -> <AZURE_STORAGE_CONTAINER>/<folder>/<name> in Azure
+<folder> is "processed" unless given, e.g. "raw/daily" for archived NEMWEB files.
 In blob mode a missing setting stops with a clear error (protection relay): the cloud app
 must never quietly fall back to empty local files.
 
@@ -24,8 +25,8 @@ import pandas as pd
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-LOCAL_DIR = PROJECT_ROOT / "data" / "processed"
-BLOB_PREFIX = "processed/"
+LOCAL_ROOT = PROJECT_ROOT / "data"
+DEFAULT_FOLDER = "processed"
 
 # Reads .env if present. Real environment variables (cloud settings) take priority.
 load_dotenv(PROJECT_ROOT / ".env")
@@ -62,49 +63,72 @@ def _container():
     return container
 
 
-def describe():
+def describe(folder=DEFAULT_FOLDER):
     if backend() == "blob":
         c = _container()
-        return f"Azure Blob ({c.account_name}/{c.container_name}/{BLOB_PREFIX})"
-    return f"local folder ({LOCAL_DIR})"
+        return f"Azure Blob ({c.account_name}/{c.container_name}/{folder}/)"
+    return f"local folder ({LOCAL_ROOT / folder})"
+
+
+def _blob_name(name, folder):
+    return f"{folder}/{name}"
+
+
+def _local_path(name, folder):
+    return LOCAL_ROOT / folder / name
 
 
 # ---------------------------------------------------------------------------
-# Bytes: the two backends
+# Bytes and files: the two backends
 # ---------------------------------------------------------------------------
-def save_bytes(name, data):
+def save_bytes(name, data, folder=DEFAULT_FOLDER):
     if backend() == "blob":
-        _container().upload_blob(BLOB_PREFIX + name, data, overwrite=True)
+        _container().upload_blob(_blob_name(name, folder), data, overwrite=True)
     else:
-        LOCAL_DIR.mkdir(parents=True, exist_ok=True)
-        (LOCAL_DIR / name).write_bytes(data)
-    log.info("Saved %s to %s (%d bytes)", name, backend(), len(data))
+        path = _local_path(name, folder)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    log.info("Saved %s/%s to %s (%d bytes)", folder, name, backend(), len(data))
 
 
-def load_bytes(name):
+def save_file(path, name, folder):
+    """Upload a file from disk (streamed, so large files don't fill memory)."""
+    path = Path(path)
+    if backend() == "blob":
+        with open(path, "rb") as f:
+            _container().upload_blob(_blob_name(name, folder), f, overwrite=True, max_concurrency=4)
+    else:
+        target = _local_path(name, folder)
+        if target.resolve() != path.resolve():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(path.read_bytes())
+    log.info("Saved %s/%s to %s (%.1f MB)", folder, name, backend(), path.stat().st_size / 1e6)
+
+
+def load_bytes(name, folder=DEFAULT_FOLDER):
     if backend() == "blob":
         from azure.core.exceptions import ResourceNotFoundError
         try:
-            return _container().download_blob(BLOB_PREFIX + name).readall()
+            return _container().download_blob(_blob_name(name, folder)).readall()
         except ResourceNotFoundError:
-            raise FileNotFoundError(f"{name} not found in {describe()}") from None
-    path = LOCAL_DIR / name
+            raise FileNotFoundError(f"{name} not found in {describe(folder)}") from None
+    path = _local_path(name, folder)
     if not path.exists():
-        raise FileNotFoundError(f"{name} not found in {describe()}")
+        raise FileNotFoundError(f"{name} not found in {describe(folder)}")
     return path.read_bytes()
 
 
-def exists(name):
+def exists(name, folder=DEFAULT_FOLDER):
     if backend() == "blob":
-        return _container().get_blob_client(BLOB_PREFIX + name).exists()
-    return (LOCAL_DIR / name).exists()
+        return _container().get_blob_client(_blob_name(name, folder)).exists()
+    return _local_path(name, folder).exists()
 
 
-def delete(name):
+def delete(name, folder=DEFAULT_FOLDER):
     if backend() == "blob":
-        _container().delete_blob(BLOB_PREFIX + name)
+        _container().delete_blob(_blob_name(name, folder))
     else:
-        (LOCAL_DIR / name).unlink()
+        _local_path(name, folder).unlink()
 
 
 # ---------------------------------------------------------------------------

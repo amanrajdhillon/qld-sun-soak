@@ -23,6 +23,12 @@ import storage
 
 FIRST_DAY_WITH_ALL_SOURCES = date(2025, 10, 30)   # rooftop PV archive starts 30 Oct 2025 (checked 2026-11-19)
 
+# Days AEMO never fully published. They fail validation every time, so they're skipped
+# (with a log line) instead of turning every re-run red. Use --redo to try them again.
+KNOWN_AEMO_GAPS = {
+    date(2026, 3, 10): "rooftop PV missing 16:30-19:30 in both MEASUREMENT and SATELLITE (checked 2026-11-20)",
+}
+
 log = logging.getLogger("backfill")
 
 
@@ -55,9 +61,16 @@ def main():
 
     days = list(days_between(args.start, args.end))
     skip = set() if args.redo else done_days()
-    todo = [d for d in days if d.isoformat() not in skip]
-    log.info("Backfill %s .. %s: %d days, %d already done, %d to process; saving to %s",
-             args.start, args.end, len(days), len(days) - len(todo), len(todo), storage.describe())
+    gaps = [] if args.redo else [d for d in days if d in KNOWN_AEMO_GAPS]
+    for day in gaps:
+        log.info("Skipping %s: known AEMO data gap (%s)", day, KNOWN_AEMO_GAPS[day])
+    todo = [d for d in days if d.isoformat() not in skip and d not in gaps]
+    log.info("Backfill %s .. %s: %d days, %d already done, %d known gaps, %d to process; saving to %s",
+             args.start, args.end, len(days), len(days) - len(todo) - len(gaps), len(gaps), len(todo),
+             storage.describe())
+    if not todo:
+        log.info("Nothing to do.")
+        return
 
     registration = fetch.get_registration_list()
     fetch.archive_registration(registration)

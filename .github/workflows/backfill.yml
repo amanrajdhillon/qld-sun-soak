@@ -1,0 +1,60 @@
+# Backfill: fetch + clean a range of past days in one run (manual only).
+# Actions tab -> Backfill -> Run workflow. Days already saved are skipped unless "redo" is ticked.
+
+name: Backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "First day, YYYY-MM-DD"
+        required: true
+        default: "2025-10-30"
+      end:
+        description: "Last day, YYYY-MM-DD (leave blank for yesterday)"
+        required: false
+        default: ""
+      redo:
+        description: "Re-process days that are already saved"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-fetch         # same group as the daily job: they never write daily_metrics.csv at the same time
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330     # GitHub's limit is 6 hours
+    env:
+      STORAGE_BACKEND: blob
+      AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
+      AZURE_STORAGE_CONTAINER: grid-pulse
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install packages
+        run: pip install -r requirements.txt
+
+      - name: Backfill
+        env:
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+          REDO: ${{ inputs.redo }}
+        run: |
+          ARGS=(--start "$START")
+          if [ -n "$END" ]; then ARGS+=(--end "$END"); fi
+          if [ "$REDO" = "true" ]; then ARGS+=(--redo); fi
+          python src/backfill.py "${ARGS[@]}"

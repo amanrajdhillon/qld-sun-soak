@@ -350,7 +350,7 @@ def load_unit_lookup(path):
 # ---------------------------------------------------------------------------
 # Raw archive (only in blob mode: copies the raw inputs to <container>/raw/...)
 # ---------------------------------------------------------------------------
-def archive_raw(daily_zips, rooftop_zips, registration_path):
+def archive_raw(daily_zips, rooftop_zips, registration_path=None):
     if storage.backend() != "blob":
         log.info("Raw archive skipped: local backend, raw files are already in %s", RAW_DIR)
         return
@@ -358,16 +358,23 @@ def archive_raw(daily_zips, rooftop_zips, registration_path):
     for path, folder in files:
         if not storage.exists(path.name, folder):     # each raw file is uploaded once
             storage.save_file(path, path.name, folder)
-    # One registration-list snapshot per month (overwritten during the month).
-    storage.save_file(registration_path, f"{date.today():%Y-%m}.xlsx", "raw/registration")
+    if registration_path is not None:
+        archive_registration(registration_path)
+
+
+def archive_registration(registration_path):
+    """One registration-list snapshot per month (overwritten during the month)."""
+    if storage.backend() == "blob":
+        storage.save_file(registration_path, f"{date.today():%Y-%m}.xlsx", "raw/registration")
 
 
 # ---------------------------------------------------------------------------
 # One day, end to end
 # ---------------------------------------------------------------------------
-def fetch_day(day, registration_path, archive=False):
-    """Download (if needed) and extract one calendar day. Returns the paths of the raw files used."""
-    lookup, all_duids = load_unit_lookup(registration_path)
+def fetch_day(day, registration_path, archive=False, archive_registration_snapshot=True, unit_lookup=None):
+    """Download (if needed) and extract one calendar day. Returns the paths of the raw files used.
+    unit_lookup: an already-loaded (lookup, all_duids) pair, so a backfill reads the Excel file once."""
+    lookup, all_duids = unit_lookup or load_unit_lookup(registration_path)
     daily_zips = [get_daily_zip(day - timedelta(days=1)), get_daily_zip(day)]
     rooftop_zips = get_rooftop_zips(day)
 
@@ -383,7 +390,7 @@ def fetch_day(day, registration_path, archive=False):
         log.info("Saved %s (%d rows)", OUT_DIR / name, len(df))
 
     if archive:
-        archive_raw(daily_zips, rooftop_zips, registration_path)
+        archive_raw(daily_zips, rooftop_zips, registration_path if archive_registration_snapshot else None)
     return daily_zips, rooftop_zips
 
 

@@ -243,7 +243,12 @@ def main():
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s")
 
-    day = args.date
+    clean_day(args.date)
+    log.info("Done.")
+
+
+def clean_day(day):
+    """Build, validate, summarise and save one day (fetch.py must have run for it first)."""
     log.info("Cleaning QLD1 data for %s; saving to %s", day, storage.describe())
     tidy = build_tidy(read_interim(f"qld_region_5min_{day}.csv"),
                       read_interim(f"qld_units_5min_{day}.csv"),
@@ -254,7 +259,7 @@ def main():
     for key, value in metrics.items():
         log.info("  %-26s %s", key, value)
     save(tidy, metrics, day)
-    log.info("Done.")
+    return metrics
 
 
 if __name__ == "__main__":

@@ -1,8 +1,10 @@
 """Milestone 2: turn fetch.py's QLD1 CSVs into one tidy 5-minute table plus daily metrics.
 
 Input  (from fetch.py):  data/interim/qld_*_{date}.csv and qld_unit_lookup.csv
-Output:                  data/processed/qld_5min_{date}.parquet (+ .csv copy to eyeball)
-                         data/processed/daily_metrics.csv (one row per date)
+Output (via storage.py, local folder or Azure Blob depending on STORAGE_BACKEND):
+                         qld_5min_{date}.parquet   - the tidy table
+                         daily_metrics.csv         - one row per date
+Plus a local CSV copy of the tidy table in data/processed/ to open in Excel.
 
 Run (from the project folder):
     .\\.venv\\Scripts\\python.exe src\\clean.py --date 2026-10-18
@@ -25,10 +27,12 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+import storage
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 INTERIM_DIR = PROJECT_ROOT / "data" / "interim"
-PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
-METRICS_FILE = PROCESSED_DIR / "daily_metrics.csv"
+LOCAL_COPY_DIR = PROJECT_ROOT / "data" / "processed"   # Excel-friendly CSV copy, always local
+METRICS_NAME = "daily_metrics.csv"
 
 TZ = "Australia/Brisbane"
 INTERVALS_5MIN = 288
@@ -209,17 +213,20 @@ def daily_metrics(tidy, day):
 
 
 def save(tidy, metrics, day):
-    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
-    for path in (PROCESSED_DIR / f"qld_5min_{day}.parquet", PROCESSED_DIR / f"qld_5min_{day}.csv"):
-        tidy.to_parquet(path, index=False) if path.suffix == ".parquet" else tidy.to_csv(path, index=False)
-        log.info("Saved %s", path)
+    """Tidy table and metrics go through storage.py; a CSV copy of the tidy table stays local."""
+    storage.save_parquet(tidy, f"qld_5min_{day}.parquet")
 
     row = pd.DataFrame([metrics])
-    if METRICS_FILE.exists():
-        history = pd.read_csv(METRICS_FILE)
+    if storage.exists(METRICS_NAME):
+        history = storage.load_csv(METRICS_NAME)
         row = pd.concat([history[history["date"] != metrics["date"]], row])   # re-run replaces the day
-    row.sort_values("date").to_csv(METRICS_FILE, index=False)
-    log.info("Saved %s (%d day(s))", METRICS_FILE, len(row))
+    storage.save_csv(row.sort_values("date"), METRICS_NAME)
+    log.info("%s now holds %d day(s)", METRICS_NAME, len(row))
+
+    LOCAL_COPY_DIR.mkdir(parents=True, exist_ok=True)
+    csv_copy = LOCAL_COPY_DIR / f"qld_5min_{day}.csv"
+    tidy.to_csv(csv_copy, index=False)
+    log.info("Local CSV copy for Excel: %s", csv_copy)
 
 
 # ---------------------------------------------------------------------------
@@ -237,7 +244,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s")
 
     day = args.date
-    log.info("Cleaning QLD1 data for %s", day)
+    log.info("Cleaning QLD1 data for %s; saving to %s", day, storage.describe())
     tidy = build_tidy(read_interim(f"qld_region_5min_{day}.csv"),
                       read_interim(f"qld_units_5min_{day}.csv"),
                       read_interim(f"qld_rooftop_pv_30min_{day}.csv"),

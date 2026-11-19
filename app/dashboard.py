@@ -1,11 +1,13 @@
 """QLD Grid Pulse dashboard (Milestone 3, local).
 
-Reads clean.py's output from data/processed/ and shows the four daily views.
+Reads clean.py's output through src/storage.py (local folder or Azure Blob, set by
+STORAGE_BACKEND) and shows the four daily views.
 
 Run (from the project folder):
     .\\.venv\\Scripts\\python.exe -m streamlit run app\\dashboard.py
 """
 
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -13,8 +15,11 @@ import plotly.graph_objects as go
 import streamlit as st
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
-METRICS_FILE = PROCESSED_DIR / "daily_metrics.csv"
+sys.path.insert(0, str(PROJECT_ROOT / "src"))   # so we can import src/storage.py
+import storage  # noqa: E402
+
+METRICS_NAME = "daily_metrics.csv"
+CACHE_SECONDS = 3600   # re-read storage at most once an hour, so new days appear without a restart
 
 # Stacking order (bottom to top) and colours for the supply-mix chart.
 SUPPLY_SERIES = [
@@ -31,19 +36,18 @@ CHART_LAYOUT = dict(height=400, margin=dict(l=10, r=10, t=50, b=10), hovermode="
 
 
 # ---------------------------------------------------------------------------
-# Data loading: the only place that knows where the data lives.
-# (Milestone 4 swaps these to read from Azure Blob Storage.)
+# Data loading: everything goes through storage.py (local folder or Azure Blob).
 # ---------------------------------------------------------------------------
-@st.cache_data
+@st.cache_data(ttl=CACHE_SECONDS)
 def load_metrics():
-    if not METRICS_FILE.exists():
+    if not storage.exists(METRICS_NAME):
         return None
-    return pd.read_csv(METRICS_FILE)
+    return storage.load_csv(METRICS_NAME)
 
 
-@st.cache_data
+@st.cache_data(ttl=CACHE_SECONDS)
 def load_day(day):
-    return pd.read_parquet(PROCESSED_DIR / f"qld_5min_{day}.parquet")
+    return storage.load_parquet(f"qld_5min_{day}.parquet")
 
 
 # ---------------------------------------------------------------------------
@@ -105,13 +109,19 @@ st.set_page_config(page_title="QLD Grid Pulse", page_icon="⚡", layout="wide")
 st.title("⚡ QLD Grid Pulse")
 st.caption("Queensland (NEM region QLD1): how solar and batteries are reshaping the daytime grid.")
 
-metrics = load_metrics()
+try:
+    metrics = load_metrics()
+    source = storage.describe()
+except storage.StorageConfigError as error:      # protection relay: say exactly what's wrong
+    st.error(f"Storage settings problem: {error}")
+    st.stop()
 if metrics is None or metrics.empty:
-    st.error("No processed data found. Run `src/fetch.py` and then `src/clean.py` for a date first.")
+    st.error(f"No processed data found in {source}. Run `src/fetch.py` and then `src/clean.py` for a date first.")
     st.stop()
 
 days = sorted(metrics["date"], reverse=True)
 day = st.sidebar.selectbox("Day (Brisbane time)", days)
+st.sidebar.caption(f"Data: {source}")
 m = metrics.set_index("date").loc[day]
 df = load_day(day)
 

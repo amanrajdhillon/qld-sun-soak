@@ -9,3 +9,4 @@ python-dotenv==1.2.4   # load secrets from .env into environment variables
 openpyxl==3.1.5        # lets pandas read .xlsx (AEMO registration list)
 streamlit==1.67.0      # the dashboard web app
 plotly==7.1.0          # interactive charts in the dashboard
+azure-storage-blob==12.31.1  # read/write files in Azure Blob Storage

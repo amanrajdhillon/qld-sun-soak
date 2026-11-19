@@ -135,7 +135,7 @@ qld-grid-pulse/
 - [x] Open Electricity API key requested (or decision made to use NEMWEB) → using NEMWEB
 
 ### Milestone 1: fetch one day locally
-- [ ] `src/fetch.py` gets yesterday's QLD1 price, demand and generation by fuel tech
+- [x] `src/fetch.py` gets yesterday's QLD1 price, demand and generation by fuel tech (downloads from NEMWEB itself since 2026-11-19)
 - [ ] Data saved to `data/` as CSV; I've opened it and sanity-checked the values (e.g. midday demand dip, negative prices)
 - [x] Basic logging: what was fetched, row counts, any errors
 
@@ -156,7 +156,7 @@ qld-grid-pulse/
 
 ### Milestone 5: automation
 - [ ] `.github/workflows/daily_fetch.yml` runs the fetch and clean daily at 06:00 Brisbane time and uploads to Blob
-- [ ] Secrets stored in GitHub repo Settings → Secrets; workflow succeeds on a manual run (`workflow_dispatch`)
+- [x] Secrets stored in GitHub repo Settings → Secrets; workflow succeeds on a manual run (`workflow_dispatch`)
 
 ### Milestone 6: deploy
 - [ ] App Service F1 (Linux, Python) created; app settings hold the secrets
@@ -209,10 +209,16 @@ _Add dated entries as decisions are made (e.g. "2026-11-xx: using NEMWEB because
 - 2026-11-18: **Dashboard footer attribution:** "Source: Australian Energy Market Operator (AEMO), NEMWEB: Daily Reports (PUBLIC_DAILY), Rooftop PV Actual, and the NEM Registration and Exemption List. © AEMO, used under AEMO's copyright permissions." Plus definitions and limitations.
 - 2026-11-18: `.claude/launch.json` (Claude's preview config for Streamlit) is git-ignored.
 - 2026-11-19: **Azure resources:** resource group `rg-qld-grid-pulse` and storage account `stqldgridpulse01`, both in **Australia East** (allowed on Azure for Students). Standard / LRS / Hot; anonymous blob access **disabled**; key access enabled (needed for the connection string); TLS 1.2; Defender for Storage **off** (paid). Tag `project=qld-grid-pulse`.
-- 2026-11-19: **Container `grid-pulse` (private)**; files live under the `processed/` prefix: `qld_5min_{date}.parquet` and `daily_metrics.csv`. **Processed files only**; raw NEMWEB zips are not uploaded (re-downloadable from NEMWEB).
+- 2026-11-19: **Container `grid-pulse` (private)**; files live under the `processed/` prefix: `qld_5min_{date}.parquet` and `daily_metrics.csv`. ~~**Processed files only**; raw NEMWEB zips are not uploaded (re-downloadable from NEMWEB).~~ **Changed 2026-11-19:** raw files are kept in Blob too (see below), because NEMWEB removes old months and my laptop is short on space.
 - 2026-11-19: **Explicit `STORAGE_BACKEND` switch** (`local` default, or `blob`) in `.env` / cloud settings. In blob mode a missing setting raises `StorageConfigError`: `clean.py` exits with code 1 and saves nothing, and the dashboard shows a red error. No silent fallback to local files.
 - 2026-11-19: `clean.py` keeps a **local CSV copy** of the tidy table in `data/processed/` for Excel; `fetch.py` outputs (`data/interim/`) stay local.
 - 2026-11-19: Dashboard cache **`ttl` = 1 hour**, so a new day appears without restarting the app. The Azure SDK's own logging is limited to WARNING (it logs every HTTP request at INFO).
+- 2026-11-19: **Everything runs in the cloud:** GitHub Actions is the compute (daily job and the one-time backfill); Azure Blob is the storage. A Blob container can't run code. No Azure compute service yet (Container Apps / Functions stay a stretch goal).
+- 2026-11-19: **`fetch.py` downloads its inputs:** `PUBLIC_DAILY` from NEMWEB Current (~60 days), else the Archive monthly bundle `PUBLIC_DAILY_YYYYMM01.zip` (same daily zips inside). Rooftop PV from Current half-hourly files (~2 weeks), else the weekly Archive bundle. Downloads retry 3 times and use a `.part` temp file; local cache in `data/raw/`.
+- 2026-11-19: **Registration list downloaded fresh every run** from aemo.com.au; a failed download fails the job. A monthly snapshot is kept in Blob `raw/registration/YYYY-MM.xlsx`.
+- 2026-11-19: **Raw files kept in Blob** under `raw/daily/` (each `PUBLIC_DAILY` zip once) and `raw/rooftop/` (half-hourly or weekly zips), via `fetch.py --archive-raw`. About 2.3 GB a year.
+- 2026-11-19: **Unknown-unit relay:** WARNING only for units that are missing from AEMO's list (any region) **and** produced or consumed power that day; ~124 placeholder units at 0 MW are ignored. E.g. `HREPSF1` (3.6 MW, 18 Nov 2026), `WKIEWA2` (32 MW, 15 Nov 2025).
+- 2026-11-19: **Daily workflow** `.github/workflows/daily_fetch.yml`: cron `0 20 * * *` + manual button with optional date; secret `AZURE_STORAGE_CONNECTION_STRING`; container name in the file (not secret). Actions `checkout@v7` and `setup-python@v7` (Node 24). First manual run 2026-11-19: success, 1 min 29 s, processed 2026-11-18.
 
 ## 10. Open questions
 _Things to check or decide later._

@@ -1,0 +1,66 @@
+# Deploy: put the latest dashboard code on Azure App Service (F1, Linux).
+# In the feeder analogy, this reconnects the load (the dashboard) after you change it.
+#
+# Runs automatically when dashboard code is pushed to main, or by hand:
+# Actions tab -> Deploy -> Run workflow.
+#
+# Azure does the pip install itself (app setting SCM_DO_BUILD_DURING_DEPLOYMENT=true),
+# so this job only zips the code and uploads it. App settings and the startup command
+# live in the Web App's configuration, not here.
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:                       # only redeploy when something the app runs on changes
+      - "app/**"
+      - "src/**"
+      - "requirements.txt"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:             # the manual "Run workflow" button
+
+permissions:
+  contents: read                 # the job only needs to read the code
+
+concurrency:
+  group: deploy                  # never run two deploys at once
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Zip the committed files
+        # git archive packs only files tracked by git, so .env, .venv and data/ can never be included.
+        run: git archive --format=zip --output app.zip HEAD
+
+      - name: Deploy to Azure App Service
+        id: deploy
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: qld-grid-aman
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: app.zip
+
+      - name: Check the dashboard is up
+        # Protection relay: fail the run if the site doesn't answer. Streamlit's health
+        # endpoint returns "ok". Retries cover the F1 cold start (can take a minute or two).
+        env:
+          SITE_URL: ${{ steps.deploy.outputs.webapp-url }}
+        run: |
+          for i in $(seq 1 20); do
+            if curl --silent --fail --max-time 30 "$SITE_URL/_stcore/health" | grep -q ok; then
+              echo "Dashboard is up: $SITE_URL"
+              exit 0
+            fi
+            echo "Attempt $i: not ready yet, waiting 15 s..."
+            sleep 15
+          done
+          echo "Dashboard did not respond after deploy"
+          exit 1

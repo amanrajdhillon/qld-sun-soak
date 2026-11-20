@@ -155,13 +155,13 @@ qld-grid-pulse/
 - [x] Dashboard reads from Blob instead of local files
 
 ### Milestone 5: automation
-- [ ] `.github/workflows/daily_fetch.yml` runs the fetch and clean daily at 06:00 Brisbane time and uploads to Blob
+- [x] `.github/workflows/daily_fetch.yml` runs the fetch and clean daily at 06:00 Brisbane time and uploads to Blob
 - [x] Secrets stored in GitHub repo Settings → Secrets; workflow succeeds on a manual run (`workflow_dispatch`)
 
 ### Milestone 6: deploy
-- [ ] App Service F1 (Linux, Python) created; app settings hold the secrets
-- [ ] `.github/workflows/deploy.yml` deploys on push to `main`
-- [ ] Public `*.azurewebsites.net` URL works
+- [x] App Service F1 (Linux, Python) created; app settings hold the secrets
+- [x] `.github/workflows/deploy.yml` deploys on push to `main`
+- [x] Public `*.azurewebsites.net` URL works
 
 ### Milestone 7: README and portfolio polish
 - [ ] README: one-line problem with a cited stat, live demo link, GIF/screenshot, Mermaid architecture diagram, tech stack, key insight, limitations, "what I'd do next", data attribution, run-locally steps
@@ -222,6 +222,16 @@ _Add dated entries as decisions are made (e.g. "2026-11-xx: using NEMWEB because
 - 2026-11-19: **Backfill** `src/backfill.py` + manual workflow `.github/workflows/backfill.yml` (inputs start / end / redo). Resumable: days already in `daily_metrics.csv` are skipped; a failed day is logged and the run continues, then exits 1. Shares the `daily-fetch` concurrency group with the daily job, so they never write `daily_metrics.csv` at the same time. First day with all sources: **2025-10-30** (rooftop PV archive starts then).
 - 2026-11-19: **Backfill run:** 2025-10-30 .. 2026-11-18 in 50.4 min on GitHub Actions; **382 of 383 days ok**. Blob now holds 384 days in `processed/` (12.5 MB) and 2.4 GB in `raw/`.
 - 2026-11-20: **Known AEMO gap: 2026-03-10 is left out.** AEMO's rooftop PV is missing 16:30–19:30 (interval end) in **both** MEASUREMENT and SATELLITE, so validation correctly refused the day. Not filled by interpolation (the ramp-down across sunset would be a guess). Listed in `KNOWN_AEMO_GAPS` in `backfill.py`, so re-runs skip it instead of failing; `--redo` tries it again. **Limitation:** history has 1 missing day in 385.
+
+- 2026-11-20: **First scheduled daily run succeeded**, but started at 01:39 UTC (11:39 Brisbane), ~5.5 h after the cron time. GitHub delays scheduled jobs when busy. **Limitation:** new data appears "during the morning", not at exactly 06:00.
+- 2026-11-20: **Web App `qld-grid-aman`** on App Service plan `asp-qld-grid-pulse` (**F1 Free**, Linux, **Python 3.13**), Australia East, in `rg-qld-grid-pulse`. URL: https://qld-grid-aman-brdzcnfeh9b5def0.australiaeast-01.azurewebsites.net/. Kept the **secure unique default hostname** (random suffix, protects against subdomain takeover); F1 doesn't allow custom domains. Application Insights off.
+- 2026-11-20: **App settings:** `STORAGE_BACKEND=blob`, `AZURE_STORAGE_CONNECTION_STRING`, `AZURE_STORAGE_CONTAINER=grid-pulse`, `SCM_DO_BUILD_DURING_DEPLOYMENT=true` (Azure's Oryx runs `pip install`). HTTPS only, TLS 1.2. Web sockets have no toggle on Linux and work (Streamlit needs them).
+- 2026-11-20: **Startup command:** `python -m streamlit run app/dashboard.py --server.port 8000 --server.address 0.0.0.0 --server.headless true` (App Service routes to port 8000).
+- 2026-11-20: **Deploy package = `git archive` of HEAD**, so only committed files ship (`.env`, `.venv`, `data/` can't leak).
+- 2026-11-20: **Deploy auth = publish profile** in GitHub secret `AZURE_WEBAPP_PUBLISH_PROFILE`, piped straight from `az` to `gh secret set` (never saved to disk). SCM Basic Auth **on**, FTP Basic Auth **off**. Keyless OIDC is a stretch goal.
+- 2026-11-20: **`deploy.yml`:** on push to `main` (paths `app/`, `src/`, `requirements.txt`, the workflow) + manual button; `azure/webapps-deploy@v3` (Node 24); ends with a **health check** on `/_stcore/health` (20 tries, 15 s apart) so a broken app fails the run. First run: success in 2 min 3 s.
+- 2026-11-20: **Debugged a false failure:** the first hand deploy (`az webapp deploy`) reported "site failed to start within 10 mins", but the startup log showed Streamlit running and the probe passing at 03:06:57. The "exit code 1" was from 02:52, before any code was uploaded. Lesson: read the deployment and startup logs (`az webapp log startup show`) before trusting the status.
+- 2026-11-20: **F1 limitations:** no Always On (cold start ~30–60 s after idle), 60 CPU-minutes a day.
 
 ## 10. Open questions
 _Things to check or decide later._

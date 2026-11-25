@@ -159,7 +159,7 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s")
     log.info("Backend: %s -> %s", backend(), describe())
     test_name = "_healthcheck.txt"
-    message = f"QLD Grid Pulse storage check {datetime.now(timezone.utc).isoformat()}".encode()
+    message = f"QLD Sun Soak storage check {datetime.now(timezone.utc).isoformat()}".encode()
     save_bytes(test_name, message)
     assert load_bytes(test_name) == message, "read-back did not match what was written"
     delete(test_name)

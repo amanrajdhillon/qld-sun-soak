@@ -1,4 +1,4 @@
-"""QLD Grid Pulse dashboard (Milestone 3, local).
+"""QLD Sun Soak dashboard (Milestone 3, local).
 
 Reads clean.py's output through src/storage.py (local folder or Azure Blob, set by
 STORAGE_BACKEND) and shows the four daily views.
@@ -117,9 +117,9 @@ def battery_chart(df):
 # ---------------------------------------------------------------------------
 # Page
 # ---------------------------------------------------------------------------
-st.set_page_config(page_title="QLD Grid Pulse", page_icon="⚡", layout="wide")
-st.title("⚡ QLD Grid Pulse")
-st.caption("Queensland (NEM region QLD1): how solar and batteries are reshaping the daytime grid.")
+st.set_page_config(page_title="QLD Sun Soak", page_icon="☀️🔋", layout="wide")
+st.title("QLD Sun Soak ☀️🔋")
+st.caption("Queensland (NEM region QLD1): A daily briefing on how Queensland's batteries soak up midday solar.")
 
 try:
     metrics = load_metrics()

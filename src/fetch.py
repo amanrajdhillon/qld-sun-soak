@@ -66,7 +66,7 @@ REGISTRATION_URL = ("https://www.aemo.com.au/-/media/files/electricity/nem/parti
                     "nem-registration-and-exemption-list.xlsx")
 
 HTTP = requests.Session()
-HTTP.headers["User-Agent"] = "qld-grid-pulse/0.1 (portfolio data pipeline)"
+HTTP.headers["User-Agent"] = "qld-sun-soak/0.1 (portfolio data pipeline)"
 RETRIES = 3
 
 log = logging.getLogger("fetch")

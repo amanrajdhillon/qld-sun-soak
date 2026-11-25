@@ -118,7 +118,7 @@ def save_chart(monthly, matched, path=CHART_PATH):
              f"Same dates ({label}) in both years: intervals at or below $0 {old['pct_price_le_0']:.0f}% -> "
              f"{new['pct_price_le_0']:.0f}%, battery charging {old['batt_charge_mwh_per_day']:,.0f} -> "
              f"{new['batt_charge_mwh_per_day']:,.0f} MWh/day.\n"
-             "Source: AEMO NEMWEB (Daily Reports, Rooftop PV Actual), processed by QLD Grid Pulse.",
+             "Source: AEMO NEMWEB (Daily Reports, Rooftop PV Actual), processed by QLD Sun Soak.",
              fontsize=8.5, color=MUTED, va="bottom")
     fig.tight_layout(rect=(0, 0.085, 1, 0.97))
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,6 @@
+# Extra packages for work done on my laptop only (README chart). NOT installed on Azure,
+# so the deployed app stays small. Install with:
+#   .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+
+-r requirements.txt    # everything the app needs, plus:
+matplotlib==3.11.2     # static PNG charts (src/insight.py --chart)

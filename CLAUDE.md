@@ -1,4 +1,4 @@
-# CLAUDE.md — QLD Grid Pulse
+# CLAUDE.md — QLD Sun Soak
 
 > Project memory for Claude Code. Read this at the start of every session.
 > Owner: Aman (Master of Electrical Engineering, QUT). Project 1 of a 3-project AI/data portfolio.
@@ -25,7 +25,7 @@ I'm building three small, **deployed, end-to-end** projects at the intersection 
 
 | # | Project | Type | What it shows |
 |---|---|---|---|
-| **1** | **QLD Grid Pulse** (this repo) | Data engineering | API ingestion, cleaning, cloud storage, scheduling, CI/CD, deployment |
+| **1** | **QLD Sun Soak** (this repo) | Data engineering | API ingestion, cleaning, cloud storage, scheduling, CI/CD, deployment |
 | 2 | SunCast Brisbane | Classic ML / forecasting | pvlib physics baseline + scikit-learn correction model, rooftop PV forecast and battery-charging advisor |
 | 3 | GridRules QLD | LLM / RAG on Microsoft Foundry | gpt-4o-mini and Azure AI Search assistant for Energex/Ergon solar connection rules, with citations; later an agent that calls Projects 1 and 2 as tools |
 
@@ -33,12 +33,12 @@ Projects build on each other. Project 1 teaches the full deploy loop once; later
 
 ---
 
-## 3. This project: QLD Grid Pulse
+## 3. This project: QLD Sun Soak
 
 ### Problem statement
 Rooftop solar is reshaping Queensland's daytime grid. Midday operational demand keeps hitting record lows; AEMO runs a formal Minimum System Load (MSL) framework. Wholesale prices were frequently zero or negative: in Q3 2025, **25.9%** of all QLD dispatch intervals (a record for any quarter) and **66%** of 09:00–17:00 intervals. By Q3 2026 that fell to **13.8%** of all intervals (−12.1 pp, the largest drop in the NEM), as grid-scale battery charging and higher midday demand absorbed more solar; batteries set QLD prices in 26% (discharge) and 28% (charge) of intervals. QLD hit a new all-time minimum operational demand of **2,741 MW** (half-hour ending 11:00, 20 Sep 2026). Source: AEMO Quarterly Energy Dynamics Q3 2025 and Q3 2026 (checked 2026-11-25). AEMO only reports this **quarterly, in PDFs**.
 
-**QLD Grid Pulse** is a small, automatically refreshed dashboard that answers, every day:
+**QLD Sun Soak** is a small, automatically refreshed **daily briefing**: a dashboard that tells you in plain English how Queensland's grid handled yesterday's midday solar, and how much of it batteries soaked up. It answers, every day:
 1. How deep was yesterday's midday demand trough in Queensland?
 2. How many 5-minute intervals had zero or negative prices?
 3. What share of supply came from rooftop and utility solar?
@@ -76,7 +76,7 @@ Rooftop solar is reshaping Queensland's daytime grid. Midday operational demand 
 
 ### Suggested layout
 ```
-qld-grid-pulse/
+qld-sun-soak/
 ├── CLAUDE.md
 ├── README.md
 ├── requirements.txt
@@ -242,6 +242,10 @@ _Add dated entries as decisions are made (e.g. "2026-11-xx: using NEMWEB because
 - 2026-11-25: **One colour per meaning:** solar yellow (rooftop shown as a filled area), batteries purple (light = charging, dark = discharging), demand and price neutral slate `#6b7c92` (readable in light and dark mode), **red only for ≤ $0**, hydro blue (incl. pumped hydro). Colours defined once at the top of `dashboard.py`.
 - 2026-11-25: **Redesign deployed** (commit `c6062b7`, Deploy run 1 min 56 s, green). **Found a gap in the health check:** the run passed while the **old** container was still serving; the new design appeared ~1 minute later. `/_stcore/health` proves *a* version is up, not *the new* one. Possible fix: show the commit SHA in the footer and have the workflow check for it.
 - 2026-11-25: **Not Document Intelligence, not an agent** for the daily summary: the data is already structured, and the job is one fixed LLM call, not a multi-step tool loop. Planned **option B**: gpt-4o-mini (or the current small model) in Microsoft Foundry, run once a day in the daily workflow, summary saved to Blob, every number in the output checked against the facts, template fallback. Check Azure for Students access, model availability in Australia East and cost first.
+- 2026-11-25: **Project renamed from QLD Grid Pulse to QLD Sun Soak.** "Grid Pulse" sounded like a live monitor (which AEMO's own dashboards already do better); the new name matches what the project is: a daily briefing on how Queensland's batteries soak up midday solar. **Renamed:** dashboard title, tab title and caption (`app/dashboard.py`), chart footnote (`src/insight.py`), storage self-test text (`src/storage.py`), User-Agent `qld-sun-soak/0.1` (`src/fetch.py`), README, and the GitHub repo → `amanrajdhillon/qld-sun-soak` (GitHub redirects the old name; never create a new repo called `qld-grid-pulse`, or the redirect breaks). Local remote updated with `git remote set-url origin …/qld-sun-soak.git`. Commit `9f493ba`.
+- 2026-11-25: **Kept the old infrastructure names on purpose:** `rg-qld-grid-pulse`, `stqldgridpulse01`, `asp-qld-grid-pulse`, container `grid-pulse`, Web App `qld-grid-aman` and its URL. Azure resources can't be renamed in place (it would mean new resources, copying ~2.4 GB, and new secrets and workflow settings, with real risk of breaking the daily job), and visitors never see these names. The **local folder** stays `QLD Grid Pulse` too, because Claude Code's project memory is tied to the folder path.
+- 2026-11-25: **Lesson from the repo rename:** I updated the local remote before the GitHub rename had gone through, so `git fetch` said "Repository not found". Nothing was lost: the remote is just a stored address, and both sides have to match. Checked the real state with `gh api` instead of trusting the half-refreshed page.
+- 2026-11-25: **Open issue: tab icon.** `page_icon="☀️🔋"` (two emojis) doesn't show: Streamlit's emoji check rejects it, treats the string as a file path, and the browser gets an HTML page instead of an icon. "No error" didn't mean "working". Fix: one emoji in `page_icon`; both can stay in `st.title`.
 
 ## 10. Open questions
 _Things to check or decide later._

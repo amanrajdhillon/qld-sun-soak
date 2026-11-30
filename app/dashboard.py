@@ -138,7 +138,7 @@ m = metrics.set_index("date").loc[day]
 df = load_day(day)
 facts = summary.daily_facts(metrics, day)
 
-# Headline: 2-3 plain-English sentences built from the day's facts (src/summary.py).
+# Headline: a bold hook plus three bullets (src/summary.py).
 with st.container(border=True):
     st.markdown(summary.template_headline(facts))
 
@@ -187,7 +187,7 @@ st.caption("The midday dip is rooftop solar at work: homes and businesses run on
            "power is needed from the grid. The dot marks the day's lowest point.")
 
 # Everything else is one click away, so the page stays simple by default.
-with st.expander("More detail: prices, where the power came from, and batteries"):
+with st.expander("More graphs & details: prices, where the power came from, and batteries"):
     st.plotly_chart(price_chart(df), width="stretch", config=CHART_CONFIG)
     st.caption("The wholesale spot price, set every 5 minutes. It drops when cheap solar and wind are "
                "plentiful. Red dots mark periods at or below $0, when some generators pay to keep producing.")

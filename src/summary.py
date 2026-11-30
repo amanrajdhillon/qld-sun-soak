@@ -2,7 +2,7 @@
 
 Two steps, kept separate on purpose:
     daily_facts(metrics, day)  -> a small dict of numbers and comparisons (JSON-ready)
-    template_headline(facts)   -> 2-3 sentences built from those facts
+    template_headline(facts)   -> a bold hook plus three bullets (Markdown) built from those facts
 The planned LLM upgrade (option B) will take the SAME facts dict as input, and
 template_headline stays as the fallback if the LLM's numbers don't check out.
 
@@ -19,6 +19,8 @@ MIN_BASELINE_DAYS = 3      # fewer earlier days than this -> no comparison (star
 NOTABLE_GAP_DAYS = 14      # only say "lowest since <date>" if that date is at least this long ago
 MIN_RECORD_HISTORY = 30    # no "lowest since…" claims until there are this many earlier days
 CLOSE_PCT = 3.0            # within +/-3% of the baseline counts as "about the same"
+HOME_KWH_PER_DAY = 15.0    # a median household uses about 15 kWh per day according to the Queensland household grid use in 2025, Energy Consumers Australia (24 Jun 2026), from smart meter data for about 1.1 million homes.
+BRIEF_INTERVALS = 12       # under 1 hour (12 x 5 min) at or below $0 = brief dips, not worth an hours figure
 
 
 # ---------------------------------------------------------------------------
@@ -64,11 +66,14 @@ def daily_facts(metrics, day):
         "min_demand_mw": metric("min_demand_mw", lowest=True),
         "min_demand_time": pd.Timestamp(row["min_demand_time"]).strftime("%H:%M"),
         "pct_intervals_price_le_0": metric("pct_intervals_price_le_0", lowest=False),
+        "n_intervals_price_lt_0": int(row["n_intervals_price_lt_0"]),
         "n_intervals_price_le_0": int(row["n_intervals_price_le_0"]),
         "n_intervals": int(row["n_intervals"]),
         "solar_share_pct": metric("solar_share_pct", lowest=False),
         "battery_charge_mwh": metric("battery_charge_mwh", lowest=False),
         "battery_discharge_mwh": round(float(row["battery_discharge_mwh"]), 1),
+        "homes_powered": int(round(float(row["battery_discharge_mwh"]) * 1000 / HOME_KWH_PER_DAY)),
+        "home_kwh_per_day": HOME_KWH_PER_DAY,
     }
 
 
@@ -89,16 +94,27 @@ def clock(hhmm):
     t = pd.Timestamp(f"2000-01-01 {hhmm}")
     return f"{t.hour % 12 or 12}:{t.minute:02d} {'am' if t.hour < 12 else 'pm'}"
 
+def _hours(n):
+    """Turn a count of 5-minute intervals into words, e.g. 48 -> '4 hours'."""
+    minutes = n * 5
+    if minutes < 60:
+        return f"{minutes} minutes"
+    half_hours = int(minutes / 30 + 0.5)
+    hours = half_hours / 2
+    if hours == 1:
+        return "1 hour"
+    return f"{hours:g} hours"
 
-def compare(m, unit=""):
-    """'4% below the previous week's average', 'about the same as …', or '' with no baseline."""
+
+def compare(m):
+    """'4% lower than last week's average', 'about the same as last week', or '' with no baseline."""
     base = m["baseline_7day_avg"]
     if not base:
         return ""
     change = 100 * (m["value"] - base) / base
     if abs(change) < CLOSE_PCT:
-        return "about the same as the previous week's average"
-    return f"{abs(change):.0f}% {'below' if change < 0 else 'above'} the previous week's average"
+        return "about the same as last week"
+    return f"{abs(change):.0f}% {'lower' if change < 0 else 'higher'} than last week's average"
 
 
 def _notable(m, facts, word):
@@ -114,29 +130,46 @@ def _notable(m, facts, word):
 
 
 def template_headline(facts):
+    """A bold one-line hook plus three bullets (Markdown), built only from the facts dict."""
+    # Hook: the day's solar share, in bold
+    s = facts["solar_share_pct"]
+    hook = (f"**☀️ Solar supplied {s['value']:.0f}% of Queensland's electricity on "
+            f"{_long_date(facts['date'])}{_notable(s, facts, 'highest share')}.**")
+
+    # Bullet 1: the demand low and how it compares with last week
     d = facts["min_demand_mw"]
     vs = compare(d)
-    s1 = (f"On {_long_date(facts['date'])}, Queensland's demand bottomed out at "
-          f"{d['value']:,.0f} MW at {clock(facts['min_demand_time'])}"
-          f"{' (' + vs + ')' if vs else ''}{_notable(d, facts, 'lowest')}.")
+    demand = (f"Grid demand hit its daily low of {d['value']:,.0f} MW at "
+              f"{clock(facts['min_demand_time'])}{', ' + vs if vs else ''}"
+              f"{_notable(d, facts, 'lowest')}.")
 
-    n = facts["n_intervals_price_le_0"]
-    if n == 0:
-        price = "the price never fell to $0 or below"
+    # Bullet 2: zero or negative prices (four cases; under BRIEF_INTERVALS counts as brief dips)
+    n_le = facts["n_intervals_price_le_0"]   # at or below $0
+    n_lt = facts["n_intervals_price_lt_0"]   # strictly below $0
+    if n_le == 0:
+        price = "Power had a price all day because there wasn't enough spare solar to make it free."
+    elif n_le < BRIEF_INTERVALS:
+        price = "Power had a price almost all day, dipping to $0 or below only briefly."
+    elif n_lt >= BRIEF_INTERVALS:
+        price = (f"For {_hours(n_le)} of the day there was so much spare solar that power was free, "
+                 f"and for {_hours(n_lt)} of that generators even paid to keep running.")
     else:
-        price = (f"the price was at or below $0 for {n} of the day's {facts['n_intervals']} five-minute "
-                 f"periods ({facts['pct_intervals_price_le_0']['value']:.0f}%)")
-    s = facts["solar_share_pct"]
-    s2 = (f"Solar supplied {s['value']:.0f}% of the day's electricity"
-          f"{_notable(s, facts, 'highest share')}, and {price}.")
+        price = f"For {_hours(n_le)} of the day there was so much spare solar that power was free."
 
+    # Bullet 3: batteries, with the homes figure rounded to the nearest 10,000.
+    # "Released", not "sent back later": some discharge is energy stored the day before
+    # (discharge can exceed charge) and some happens overnight, before the day's charging.
     b = facts["battery_charge_mwh"]
-    s3 = (f"Batteries stored {b['value']:,.0f} MWh and gave back "
-          f"{facts['battery_discharge_mwh']:,.0f} MWh{_notable(b, facts, 'most stored')}.")
-    return " ".join([s1, s2, s3])
+    homes = round(facts["homes_powered"], -4)
+    battery = (f"Big batteries soaked up {b['value']:,.0f} MWh{_notable(b, facts, 'most stored')} "
+               f"and released {facts['battery_discharge_mwh']:,.0f} MWh, "
+               f"enough to run about {homes:,} Queensland homes for a day.")
+
+    return hook + "\n\n" + "\n".join(["- " + demand, "- " + price, "- " + battery])
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")   # Windows terminals default to cp1252, which has no emoji
     sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
     import storage
 

@@ -164,9 +164,9 @@ qld-sun-soak/
 - [x] Public `*.azurewebsites.net` URL works
 
 ### Milestone 7: README and portfolio polish
-- [ ] README: one-line problem with a cited stat, live demo link, GIF/screenshot, Mermaid architecture diagram, tech stack, key insight, limitations, "what I'd do next", data attribution, run-locally steps
+- [x] README: one-line problem with a cited stat, live demo link, GIF/screenshot, Mermaid architecture diagram, tech stack, key insight, limitations, "what I'd do next", data attribution, run-locally steps
 - [ ] Repo pinned on my GitHub profile; short LinkedIn post with a chart and a one-sentence insight
-- [ ] I've debugged at least one issue **by hand without Claude** and can explain it
+- [x] I've debugged at least one issue **by hand without Claude** and can explain it
 
 ---
 

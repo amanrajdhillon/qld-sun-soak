@@ -17,6 +17,7 @@ on:
       - "app/**"
       - "src/**"
       - "requirements.txt"
+      - ".streamlit/**"          # theme settings
       - ".github/workflows/deploy.yml"
   workflow_dispatch:             # the manual "Run workflow" button
 

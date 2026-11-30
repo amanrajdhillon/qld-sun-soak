@@ -94,7 +94,7 @@ def clock(hhmm):
     t = pd.Timestamp(f"2000-01-01 {hhmm}")
     return f"{t.hour % 12 or 12}:{t.minute:02d} {'am' if t.hour < 12 else 'pm'}"
 
-def _hours(n):
+def duration(n):
     """Turn a count of 5-minute intervals into words, e.g. 48 -> '4 hours'."""
     minutes = n * 5
     if minutes < 60:
@@ -129,12 +129,15 @@ def _notable(m, facts, word):
     return ""
 
 
-def template_headline(facts):
-    """A bold one-line hook plus three bullets (Markdown), built only from the facts dict."""
-    # Hook: the day's solar share, in bold
+def headline_parts(facts):
+    """The headline as plain sentences: (hook, [demand, price, battery]), no Markdown.
+
+    template_headline() joins them for the terminal; the dashboard adds its own icons.
+    """
+    # Hook: the day's solar share
     s = facts["solar_share_pct"]
-    hook = (f"**☀️ Solar supplied {s['value']:.0f}% of Queensland's electricity on "
-            f"{_long_date(facts['date'])}{_notable(s, facts, 'highest share')}.**")
+    hook = (f"Solar supplied {s['value']:.0f}% of Queensland's electricity on "
+            f"{_long_date(facts['date'])}{_notable(s, facts, 'highest share')}.")
 
     # Bullet 1: the demand low and how it compares with last week
     d = facts["min_demand_mw"]
@@ -151,10 +154,10 @@ def template_headline(facts):
     elif n_le < BRIEF_INTERVALS:
         price = "Power had a price almost all day, dipping to $0 or below only briefly."
     elif n_lt >= BRIEF_INTERVALS:
-        price = (f"For {_hours(n_le)} of the day there was so much spare solar that power was free, "
-                 f"and for {_hours(n_lt)} of that generators even paid to keep running.")
+        price = (f"For {duration(n_le)} of the day there was so much spare solar that power was free, "
+                 f"and for {duration(n_lt)} of that generators even paid to keep running.")
     else:
-        price = f"For {_hours(n_le)} of the day there was so much spare solar that power was free."
+        price = f"For {duration(n_le)} of the day there was so much spare solar that power was free."
 
     # Bullet 3: batteries, with the homes figure rounded to the nearest 10,000.
     # "Released", not "sent back later": some discharge is energy stored the day before
@@ -165,7 +168,13 @@ def template_headline(facts):
                f"and released {facts['battery_discharge_mwh']:,.0f} MWh, "
                f"enough to run about {homes:,} Queensland homes for a day.")
 
-    return hook + "\n\n" + "\n".join(["- " + demand, "- " + price, "- " + battery])
+    return hook, [demand, price, battery]
+
+
+def template_headline(facts):
+    """A bold one-line hook plus three bullets (Markdown), built only from the facts dict."""
+    hook, bullets = headline_parts(facts)
+    return f"**☀️ {hook}**\n\n" + "\n".join("- " + b for b in bullets)
 
 
 if __name__ == "__main__":

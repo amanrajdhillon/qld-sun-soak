@@ -7,6 +7,7 @@ Run (from the project folder):
     .\\.venv\\Scripts\\python.exe -m streamlit run app\\dashboard.py
 """
 
+import base64
 import sys
 from pathlib import Path
 
@@ -21,6 +22,7 @@ import summary  # noqa: E402
 
 METRICS_NAME = "daily_metrics.csv"
 CACHE_SECONDS = 3600   # re-read storage at most once an hour, so new days appear without a restart
+TREND_DAYS = 14        # days shown in each card's small trend line
 
 # One colour per meaning, used the same way in every chart:
 #   solar = yellow, batteries = purple, demand and price = neutral slate,
@@ -43,9 +45,51 @@ SUPPLY_SERIES = [
     ("rooftop_pv_mw", "Rooftop solar", ROOFTOP),
 ]
 CHART_CONFIG = {"displayModeBar": False}   # hide the zoom/pan toolbar: it overlaps titles on phones
+GRID = "rgba(128, 128, 128, 0.18)"         # faint gridlines that work on light and dark backgrounds
 CHART_LAYOUT = dict(height=400, margin=dict(l=10, r=10, t=50, b=10), hovermode="x unified",
-                    legend=dict(orientation="h", yanchor="top", y=-0.22, x=0))   # legend under the chart
+                    legend=dict(orientation="h", yanchor="top", y=-0.22, x=0),   # legend under the chart
+                    font=dict(family="Inter, sans-serif"),
+                    title_font=dict(family="Space Grotesk, sans-serif", size=17),
+                    xaxis=dict(gridcolor=GRID), yaxis=dict(gridcolor=GRID, zerolinecolor=GRID))
 
+# Header banner. A fixed dark "night sky" in both light and dark mode, with a sun arc
+# that hints at the daily solar curve. st.html strips inline <svg> tags (and never runs
+# scripts), so the two drawings go in as <img> tags holding the SVG as a data URL.
+SUN_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">'
+           '<circle cx="12" cy="12" r="4.5" fill="#f0c23a"/>'
+           '<path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8'
+           'M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="#f0c23a" stroke-width="1.8" stroke-linecap="round"/></svg>')
+ARC_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 60" preserveAspectRatio="none">'
+           '<defs><linearGradient id="g" x1="0" x2="1">'
+           '<stop offset="0" stop-color="#6a3fb5" stop-opacity="0"/>'
+           '<stop offset="0.5" stop-color="#f0c23a" stop-opacity="0.55"/>'
+           '<stop offset="1" stop-color="#6a3fb5" stop-opacity="0"/></linearGradient></defs>'
+           '<path d="M0 60 C150 60 200 6 300 6 C400 6 450 60 600 60 Z" fill="url(#g)"/>'
+           '<path d="M0 60 C150 60 200 6 300 6 C400 6 450 60 600 60" fill="none" stroke="#f0c23a" '
+           'stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>')
+
+
+def svg_url(svg):
+    """An SVG drawing as a data URL, usable in <img src=...>."""
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+
+
+BANNER = f"""
+<div style="background:#16243a;color:#eef2f7;border-radius:12px;padding:20px 22px 0;overflow:hidden">
+  <div style="display:flex;align-items:center;gap:10px">
+    <img src="{svg_url(SUN_SVG)}" width="32" height="32" alt="">
+    <h1 style="margin:0;padding:0;font-family:'Space Grotesk',sans-serif;font-size:2rem;font-weight:700;color:#eef2f7">QLD Sun Soak</h1>
+  </div>
+  <p style="margin:8px 0 0;color:#c3cdd9;font-size:1rem;line-height:1.5">
+    A daily briefing on how Queensland's grid handled yesterday's solar, and how much of it big batteries soaked up.</p>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;font-size:0.8rem">
+    <span style="border:1px solid #3a4d68;border-radius:999px;padding:3px 10px">
+      <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#5cc08c;margin-right:6px"></span>Updated daily from AEMO data</span>
+    <span style="border:1px solid #3a4d68;border-radius:999px;padding:3px 10px">Queensland (NEM region QLD1)</span>
+  </div>
+  <img src="{svg_url(ARC_SVG)}" alt="" style="display:block;width:100%;height:56px;margin-top:10px">
+</div>
+"""
 
 # ---------------------------------------------------------------------------
 # Data loading: everything goes through storage.py (local folder or Azure Blob).
@@ -72,9 +116,11 @@ def demand_chart(df):
                     line=dict(color=SOLAR_FARM, width=1.5), fill="tozeroy", fillcolor=ROOFTOP_FILL)
     fig.add_scatter(x=df["interval_end"], y=df["demand_mw"], name="Grid demand",
                     line=dict(color=NEUTRAL, width=2.5))
-    fig.add_scatter(x=[trough["interval_end"]], y=[trough["demand_mw"]], name="Lowest point",
-                    mode="markers+text", marker=dict(size=12, color=NEUTRAL, line=dict(color="white", width=2)),
-                    text=[f"{trough['demand_mw']:,.0f} MW"], textposition="bottom center")
+    fig.add_scatter(x=[trough["interval_end"]], y=[trough["demand_mw"]], name="Lowest point", mode="markers",
+                    marker=dict(size=12, color=NEUTRAL, line=dict(color="white", width=2)), showlegend=False)
+    fig.add_annotation(x=trough["interval_end"], y=trough["demand_mw"], ax=0, ay=45, showarrow=True, arrowhead=0,
+                       text=f"<b>Lowest: {trough['demand_mw']:,.0f} MW at "
+                            f"{summary.clock(trough['interval_end'].strftime('%H:%M'))}</b>")
     fig.update_layout(title="Grid demand vs rooftop solar (MW)", **CHART_LAYOUT)
     return fig
 
@@ -115,11 +161,88 @@ def battery_chart(df):
 
 
 # ---------------------------------------------------------------------------
+# Card wording: each comparison is (delta, arrow, description), e.g.
+# ("3% higher", "up", "than last week"). "Last week" = the average of the previous 7 days
+# (summary.daily_facts). Each card keeps its meaning colour whatever the direction:
+# higher demand isn't good or bad. (None, "off", None) when there's too little history.
+LAST_WEEK_NOTE = "*Last week* means the average of the previous 7 days."
+# ---------------------------------------------------------------------------
+NO_CHANGE = (None, "off", None)
+
+
+def pct_change(fact):
+    """Percent change vs the previous 7-day average, in words."""
+    base = fact["baseline_7day_avg"]
+    if not base:
+        return NO_CHANGE
+    change = 100 * (fact["value"] - base) / base
+    if abs(change) < summary.CLOSE_PCT:
+        return "About the same", "off", "as last week"
+    return (f"{abs(change):.0f}% {'higher' if change > 0 else 'lower'}", "up" if change > 0 else "down",
+            "than last week")
+
+
+def share_change(fact):
+    """For a share that's already a %: show last week's value ('Down from 32%'), not '-6 pts'."""
+    base = fact["baseline_7day_avg"]
+    if base is None:
+        return NO_CHANGE
+    diff = round(fact["value"]) - round(base)
+    if diff == 0:
+        return "About the same", "off", f"as last week ({base:.0f}%)"
+    return f"{'Up' if diff > 0 else 'Down'} from {base:.0f}%", "up" if diff > 0 else "down", "last week"
+
+
+def hours_change(fact, n_today, n_intervals):
+    """Time at or below $0 vs last week's daily average, in hours or minutes."""
+    base = fact["baseline_7day_avg"]
+    if base is None:
+        return NO_CHANGE
+    diff = n_today - round(base / 100 * n_intervals)     # in 5-minute intervals
+    if diff == 0:
+        return "About the same", "off", "as last week"
+    return (f"{summary.duration(abs(diff))} {'more' if diff > 0 else 'less'}", "up" if diff > 0 else "down",
+            "than last week")
+
+
+def price_caption(n_le, n_lt):
+    """Same four cases as the headline's price bullet (summary.headline_parts)."""
+    if n_le == 0:
+        return "Power had a price all day"
+    if n_le < summary.BRIEF_INTERVALS:
+        return "Only brief dips to $0 or below"
+    if n_lt >= summary.BRIEF_INTERVALS:
+        return f"For {summary.duration(n_lt)} of that, generators paid to keep running"
+    return "Mostly at exactly $0, hardly any time below it"
+
+
+def trend(column):
+    """The last TREND_DAYS daily values up to the selected day, for a card's trend line."""
+    upto = metrics[metrics["date"] <= day].sort_values("date")
+    return upto[column].tail(TREND_DAYS).tolist()
+
+
+def card(col, label, value, icon, colour, change, trend_column, caption, explanation):
+    """One metric card: number, comparison, 14-day trend line, caption and a tap-to-open explanation.
+
+    The explanation is a popover (opens on tap or click), not help= (a hover tooltip,
+    which phones only show while a finger is held on it).
+    """
+    delta, arrow, description = change
+    with col.container(border=True, height="stretch"):
+        st.metric(label, value, delta=delta, delta_color=colour, delta_arrow=arrow,
+                  delta_description=description, icon=icon,
+                  chart_data=trend(trend_column), chart_type="area")
+        st.caption(caption)
+        with st.popover("How is this measured?", icon=":material/info:", type="tertiary"):
+            st.markdown(explanation + "\n\n" + LAST_WEEK_NOTE)
+
+
+# ---------------------------------------------------------------------------
 # Page
 # ---------------------------------------------------------------------------
 st.set_page_config(page_title="QLD Sun Soak", page_icon="☀️🔋", layout="wide")
-st.title("QLD Sun Soak ☀️🔋")
-st.caption("Queensland (NEM region QLD1): A daily briefing on how Queensland's batteries soak up midday solar.")
+st.html(BANNER)
 
 try:
     metrics = load_metrics()
@@ -138,67 +261,76 @@ m = metrics.set_index("date").loc[day]
 df = load_day(day)
 facts = summary.daily_facts(metrics, day)
 
-# Headline: a bold hook plus three bullets (src/summary.py).
+# Daily briefing: the headline's sentences (src/summary.py), each with the icon of its card.
+hook, (demand_text, price_text, battery_text) = summary.headline_parts(facts)
 with st.container(border=True):
-    st.markdown(summary.template_headline(facts))
+    st.caption("DAILY BRIEFING")
+    st.subheader(f":orange[:material/wb_sunny:] {hook}", anchor=False)
+    st.markdown(f":gray[:material/electric_bolt:] {demand_text}\n\n"
+                f":gray[:material/payments:] {price_text}\n\n"
+                f":violet[:material/battery_charging_full:] {battery_text}")
 
-
-def vs_week(fact, points=False):
-    """Change vs the previous 7-day average, shown with a grey arrow (higher/lower isn't good or bad).
-
-    points=True for metrics that are already percentages: show the difference in percentage points
-    (5% -> 0% is '-5 pts'), because a % change of a % ('-100%') is misleading.
-    """
-    base = fact["baseline_7day_avg"]
-    if base is None:
-        return None
-    if points:
-        return f"{fact['value'] - base:+.0f} pts vs 7-day avg"
-    if not base:
-        return None
-    return f"{100 * (fact['value'] - base) / base:+.0f}% vs 7-day avg"
-
+# Four cards. Solar farms = total - rooftop, so the two rounded parts always add up to the total.
+n_le, n_lt, n_all = facts["n_intervals_price_le_0"], facts["n_intervals_price_lt_0"], facts["n_intervals"]
+solar_total = int(round(m["solar_share_pct"]))
+rooftop = int(round(m["rooftop_pv_share_pct"]))
+homes = round(facts["homes_powered"], -4)
 
 c1, c2, c3, c4 = st.columns(4)
-c1.metric("Lowest demand", f"{m['min_demand_mw']:,.0f} MW", delta=vs_week(facts["min_demand_mw"]),
-          delta_color="off",
-          help="Lowest 5-minute dispatch demand of the day (AEMO TOTALDEMAND), at the interval end time. "
-               "Compared with the average of the previous 7 days.")
-c1.caption(f"at {summary.clock(facts['min_demand_time'])}")
-c2.metric("Zero or negative price", f"{m['pct_intervals_price_le_0']:.0f}%",
-          delta=vs_week(facts["pct_intervals_price_le_0"], points=True), delta_color="off",
-          help="Share of the day's 5-minute dispatch intervals where the spot price was at or below $0/MWh. "
-               "'pts' = percentage points.")
-c2.caption(f"of the day: {m['n_intervals_price_le_0']:.0f} of {m['n_intervals']:.0f} five-minute periods "
-           f"({m['n_intervals_price_lt_0']:.0f} below $0)")
-c3.metric("Powered by solar", f"{m['solar_share_pct']:.0f}%", delta=vs_week(facts["solar_share_pct"], points=True),
-          delta_color="off",
-          help="Rooftop + utility solar as a share of the day's supply energy (MWh). "
-               "Supply = generating units + rooftop PV; batteries and imports excluded.")
-c3.caption(f"rooftop {m['rooftop_pv_share_pct']:.0f}% · solar farms {m['utility_solar_share_pct']:.0f}%")
-c4.metric("Stored in batteries", f"{m['battery_charge_mwh']:,.0f} MWh", delta=vs_week(facts["battery_charge_mwh"]),
-          delta_color="off",
-          help="Energy grid-scale batteries charged during the day (MWh).")
-c4.caption(f"gave back {m['battery_discharge_mwh']:,.0f} MWh")
+card(c1, "Lowest grid demand", f"{m['min_demand_mw']:,.0f} MW", ":material/electric_bolt:", "gray",
+     pct_change(facts["min_demand_mw"]), "min_demand_mw",
+     f"The day's low point, reached at {summary.clock(facts['min_demand_time'])}",
+     "The lowest 5-minute grid demand of the day, in **megawatts (MW)**: the rate power is being drawn "
+     "from the grid at that moment. Rooftop solar lowers it, because homes use their own panels first.\n\n"
+     "Measured as AEMO dispatch demand (`TOTALDEMAND`), timed at the end of the 5-minute interval, "
+     f"Brisbane time. The trend line shows the last {TREND_DAYS} days.")
+card(c2, "Free power (wholesale)", "0 hours" if n_le == 0 else summary.duration(n_le), ":material/payments:", "gray",
+     hours_change(facts["pct_intervals_price_le_0"], n_le, n_all), "pct_intervals_price_le_0",
+     price_caption(n_le, n_lt),
+     "Time when Queensland's wholesale spot price was **at or below $0/MWh**. That's the price "
+     "generators are paid in the market, not what households pay on their bill. Below $0, generators "
+     "pay to keep running.\n\n"
+     f"Counted in 5-minute dispatch intervals: {n_le} of {n_all} today, {n_lt} of them strictly below $0.")
+card(c3, "Powered by solar", f"{solar_total}%", ":material/wb_sunny:", "yellow",
+     share_change(facts["solar_share_pct"]), "solar_share_pct",
+     f"{rooftop}% from home rooftops + {solar_total - rooftop}% from solar farms",
+     "Energy from rooftop panels and solar farms as a share of **all energy generated in Queensland** "
+     "that day. Battery output and power imported from New South Wales aren't counted, so nothing is "
+     "counted twice.\n\n"
+     f"Exact split: rooftops {m['rooftop_pv_share_pct']:.1f}%, solar farms {m['utility_solar_share_pct']:.1f}%. "
+     "Rooftop solar is AEMO's 30-minute estimate.")
+card(c4, "Stored in batteries", f"{m['battery_charge_mwh']:,.0f} MWh", ":material/battery_charging_full:", "violet",
+     pct_change(facts["battery_charge_mwh"]), "battery_charge_mwh",
+     f"Released {m['battery_discharge_mwh']:,.0f} MWh, enough to power about {homes:,} homes for a day",
+     "Energy that grid-scale batteries charged during the day, in **megawatt-hours (MWh)**: an amount "
+     f"of energy. A typical Queensland home uses about {summary.HOME_KWH_PER_DAY:.0f} kWh a day "
+     f"(median, Energy Consumers Australia), so 1 MWh runs about {1000 / summary.HOME_KWH_PER_DAY:.0f} "
+     "homes for a day.\n\n"
+     "Released can be more than stored when batteries carry energy over from the day before.")
 
 # Main chart: the core story, full width.
 st.plotly_chart(demand_chart(df), width="stretch", config=CHART_CONFIG)
 st.caption("The midday dip is rooftop solar at work: homes and businesses run on their own panels, so less "
            "power is needed from the grid. The dot marks the day's lowest point.")
 
-# Everything else is one click away, so the page stays simple by default.
-with st.expander("More graphs & details: prices, where the power came from, and batteries"):
+# The other three charts, one tab each, so phones don't need a long scroll.
+st.subheader("More detail", anchor=False)
+prices_tab, mix_tab, batteries_tab = st.tabs(["Prices", "Power mix", "Batteries"])
+with prices_tab:
     st.plotly_chart(price_chart(df), width="stretch", config=CHART_CONFIG)
     st.caption("The wholesale spot price, set every 5 minutes. It drops when cheap solar and wind are "
                "plentiful. Red dots mark periods at or below $0, when some generators pay to keep producing.")
+with mix_tab:
     st.plotly_chart(supply_chart(df), width="stretch", config=CHART_CONFIG)
     st.caption("Where the electricity came from. Solar fills the middle of the day while coal and gas "
                "turn down. Battery output and imports from New South Wales aren't included.")
+with batteries_tab:
     st.plotly_chart(battery_chart(df), width="stretch", config=CHART_CONFIG)
     st.caption("Batteries charge (below the line) when solar is plentiful and prices are low, then discharge "
-               "(above the line) into the evening peak. They give back less than they store: some energy is "
-               "lost charging and discharging (typically 10-20%), and some is still stored at midnight. "
-               "The dotted blue line is Wivenhoe pumped hydro pumping water uphill: a giant 'water battery'.")
+               "(above the line) into the evening peak. Released energy is usually a bit less than stored "
+               "because some is lost as heat, but it can be more when batteries carry energy over from the "
+               "day before. The dotted blue line is Wivenhoe pumped hydro pumping water uphill, a giant "
+               "'water battery'.")
 
 st.divider()
 st.caption(

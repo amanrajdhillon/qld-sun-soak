@@ -1,0 +1,22 @@
+# Streamlit settings, read once when the app starts (restart the app after changing them).
+# Colours follow the dashboard's one-colour-per-meaning rule: battery purple for controls,
+# solar yellow stays in the charts (too faint on white for links and focus outlines).
+
+[theme]
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap"
+headingFont = "Space Grotesk:https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap"
+baseRadius = "medium"
+
+[theme.light]
+primaryColor = "#6a3fb5"
+backgroundColor = "#f5f7fa"
+secondaryBackgroundColor = "#e9edf2"
+textColor = "#15202d"
+borderColor = "#dde3ea"
+
+[theme.dark]
+primaryColor = "#a585e0"
+backgroundColor = "#0f1620"
+secondaryBackgroundColor = "#18222f"
+textColor = "#e8edf3"
+borderColor = "#2b3746"

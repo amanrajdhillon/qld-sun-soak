@@ -81,7 +81,7 @@ BANNER = f"""
     <h1 style="margin:0;padding:0;font-family:'Space Grotesk',sans-serif;font-size:2rem;font-weight:700;color:#eef2f7">QLD Sun Soak</h1>
   </div>
   <p style="margin:8px 0 0;color:#c3cdd9;font-size:1rem;line-height:1.5">
-    A daily briefing on how Queensland's grid handled yesterday's solar, and how much of it big batteries soaked up.</p>
+    A daily recap of Queensland's power grid, showing how much electricity came from solar and how much energy grid-scale batteries stored to use later.</p>
   <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;font-size:0.8rem">
     <span style="border:1px solid #3a4d68;border-radius:999px;padding:3px 10px">
       <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#5cc08c;margin-right:6px"></span>Updated daily from AEMO data</span>

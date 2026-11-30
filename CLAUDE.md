@@ -264,6 +264,7 @@ _Add dated entries as decisions are made (e.g. "2026-11-xx: using NEMWEB because
 - 2026-11-30: **Charts:** shared font and faint gridlines in `CHART_LAYOUT`; the low point is labelled with an annotation; the "More graphs" expander became tabs (Prices, Power mix, Batteries), so phones don't need a long scroll.
 - 2026-11-30: **No "How this works" pipeline section on the site:** the README and LinkedIn post explain the pipeline instead.
 - 2026-11-30: **Banner subtitle** (commit `f7d1b30`): "A daily recap of Queensland's power grid, showing how much electricity came from solar and how much energy grid-scale batteries stored to use later." Dropped "yesterday" (the date picker shows any day), "soaked up" (batteries **store**; panels absorb sunlight), "big" (sounded like a filter; **grid-scale** is accurate: home batteries aren't in AEMO's dispatch data), and "of it" (charging energy can't be traced to solar). No colons. The headline's "Big batteries soaked up…" line was kept for now.
+- 2026-11-30: **Price card keeps the exact time under 1 hour** (e.g. "10 minutes"), while the headline says "only briefly". The card is a number, so the exact total is useful; the headline is a sentence, where scattered 5-minute blips read better as "briefly".
 
 ## 10. Open questions
 _Things to check or decide later._

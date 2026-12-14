@@ -4,3 +4,4 @@
 
 -r requirements.txt    # everything the app needs, plus:
 matplotlib==3.11.2     # static PNG charts (src/insight.py --chart)
+pytest==9.2.0          # automated tests (tests/), laptop and deploy check only

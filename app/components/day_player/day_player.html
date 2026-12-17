@@ -1,0 +1,43 @@
+<!-- Day player: the "Watch the day" scene, chips, chart and controls.
+     The SVG drawings and labels are filled in by day_player.js from the day's data. -->
+<div class="day-player">
+  <h3 class="dp-title">Watch the day unfold</h3>
+  <p class="dp-story" aria-live="off"></p>
+
+  <div class="dp-scene" aria-label="Animated diagram of power flowing through Queensland's grid">
+    <div class="dp-stage">
+      <svg class="dp-scene-svg" viewBox="0 0 400 375" aria-hidden="true"></svg>
+      <!-- Icons and labels are HTML laid over the SVG, so text stays a readable size on phones. -->
+      <div class="dp-overlay"></div>
+    </div>
+  </div>
+
+  <div class="dp-chips">
+    <div class="dp-chip"><small><span class="dp-mi">schedule</span> Time</small><b data-chip="time"></b></div>
+    <div class="dp-chip"><small class="dp-solar-text"><span class="dp-mi">wb_sunny</span> Solar</small><b data-chip="solar"></b></div>
+    <div class="dp-chip"><small class="dp-battery-text"><span class="dp-mi">battery_charging_full</span> Big batteries</small><b data-chip="battery"></b></div>
+    <div class="dp-chip"><small><span class="dp-mi">payments</span> Wholesale price</small><b data-chip="price"></b></div>
+  </div>
+
+  <div class="dp-chart">
+    <svg class="dp-chart-svg" viewBox="0 0 400 168" aria-label="Chart of grid demand, rooftop solar and batteries through the day"></svg>
+    <div class="dp-chart-overlay" aria-hidden="true"></div>
+  </div>
+  <div class="dp-legend">
+    <span><i class="dp-swatch" style="background:#6b7c92;height:3px"></i>Grid demand</span>
+    <span><i class="dp-swatch" style="background:rgba(246,221,107,0.8)"></i>Rooftop solar</span>
+    <span><i class="dp-swatch" style="background:#b39ddb"></i>Batteries storing</span>
+    <span><i class="dp-swatch" style="background:#6a3fb5"></i>Batteries releasing</span>
+  </div>
+
+  <div class="dp-controls">
+    <button class="dp-play" type="button" aria-label="Play"><span class="dp-mi">play_arrow</span></button>
+    <input class="dp-timeline" type="range" min="0" max="1440" step="5" aria-label="Time of day">
+  </div>
+
+  <p class="dp-foot">
+    The diagram is illustrative. More and faster dots mean more megawatts, but imports from New South Wales
+    and pumped hydro aren't shown, and rooftop solar is mostly used in the home that makes it.
+    Times are the end of each 5-minute interval, Brisbane time. Source: AEMO (NEMWEB).
+  </p>
+</div>

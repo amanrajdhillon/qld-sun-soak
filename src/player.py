@@ -8,8 +8,12 @@ tested place.
 
 import pandas as pd
 
-ACTIVE_MW = 50          # more than this counts as batteries storing or releasing
+ACTIVE_MW = 50          # net battery flow above this counts as storing or releasing
+SUN_MW = 100            # solar above this counts as "the sun is up". AEMO's solar reads up
+                        # to ~30 MW at night (metering noise), so "> 0" was true at 2 am.
 SOLAR_STORY_PCT = 30    # solar share (%) at or above which "a big share" is true
+MIN_STORY_INTERVALS = 18  # shortest story chapter: 18 x 5 min = 1.5 h of the day, about
+                          # 1 s of playback, so a sentence stays up long enough to read
 INTERVAL_HOURS = 5 / 60 # one dispatch interval, for MW -> MWh
 
 # Each sentence must be true on any day it can appear (rule from 30 Nov 2026).
@@ -25,22 +29,67 @@ STORIES = [
 
 
 def story_index(price, solar, wind_hydro, coal_gas, charge, discharge):
-    """Index into STORIES for one moment. First matching rule wins."""
-    storing = charge > ACTIVE_MW
+    """Index into STORIES for one moment. First matching rule wins.
+
+    Batteries are judged on their NET flow (storing minus releasing): overnight some
+    batteries store while others release, and 67 MW in with 59 MW out is the fleet
+    resting, not storing.
+    """
+    net = charge - discharge
+    storing = net > ACTIVE_MW
     if price <= 0 and storing:
         return 0
     if price <= 0:
         return 1
     if storing:
         return 2
-    if discharge > ACTIVE_MW:
+    if net < -ACTIVE_MW:
         return 3
     supply = solar + wind_hydro + coal_gas
-    if supply > 0 and 100 * solar / supply >= SOLAR_STORY_PCT:
+    if solar > SUN_MW and 100 * solar / supply >= SOLAR_STORY_PCT:
         return 4
-    if solar > 0:
+    if solar > SUN_MW:
         return 5
     return 6
+
+
+def merge_short_runs(stories, min_len):
+    """The story list with every chapter at least `min_len` intervals long.
+
+    A "run" is a stretch of the same story. The shortest run is merged into its longer
+    neighbour (the earlier one on a tie), and this repeats until every run is long
+    enough. Like a relay's time delay: a blip shorter than the setting doesn't trip it.
+    The list keeps its length (one story per interval).
+    """
+    runs = []                                   # [story, length] pairs, in order
+    for story in stories:
+        if runs and runs[-1][0] == story:
+            runs[-1][1] += 1
+        else:
+            runs.append([story, 1])
+
+    while len(runs) > 1:
+        k = min(range(len(runs)), key=lambda i: runs[i][1])   # the shortest run
+        if runs[k][1] >= min_len:
+            break
+        if k == 0:
+            target = 1
+        elif k == len(runs) - 1:
+            target = k - 1
+        else:
+            target = k - 1 if runs[k - 1][1] >= runs[k + 1][1] else k + 1
+        runs[target][1] += runs[k][1]
+        del runs[k]
+        # The two runs either side may now be the same story: join them.
+        joined = []
+        for story, length in runs:
+            if joined and joined[-1][0] == story:
+                joined[-1][1] += length
+            else:
+                joined.append([story, length])
+        runs = joined
+
+    return [story for story, length in runs for _ in range(length)]
 
 
 def battery_level(charge, discharge):
@@ -66,6 +115,8 @@ def build_payload(df, day):
 
     stories = [story_index(*row) for row in zip(df["price_aud_mwh"], solar, wind_hydro, coal_gas,
                                                  df["battery_charge_mw"], df["battery_discharge_mw"])]
+    # The sentence sums up a part of the day (the chips show each exact moment).
+    stories = merge_short_runs(stories, MIN_STORY_INTERVALS)
 
     def ints(series):
         return [int(round(v)) for v in series]

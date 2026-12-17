@@ -5,7 +5,8 @@ import math
 
 import pandas as pd
 
-from player import battery_level, build_payload, story_index
+from player import (MIN_STORY_INTERVALS, battery_level, build_payload, merge_short_runs,
+                    story_index)
 
 DAY = "2026-12-13"
 OTHER_COLUMNS = ["gas_mw", "hydro_mw", "wind_mw", "solar_utility_mw", "other_mw",
@@ -50,6 +51,57 @@ def test_story_rules_in_order():
 def test_activity_threshold_is_strictly_above_50_mw():
     assert story_index(80, 0, 500, 6000, 50, 0) == 6       # exactly 50 MW = resting
     assert story_index(80, 0, 500, 6000, 51, 0) == 2       # 51 MW = storing
+
+
+def test_night_solar_noise_is_not_the_sun():
+    # AEMO's solar reads up to ~30 MW at night (metering noise, 13 Dec 2026 02:00).
+    assert story_index(80, 30, 500, 6000, 0, 0) == 6       # noise = no sun
+    assert story_index(80, 100, 500, 6000, 0, 0) == 6      # exactly 100 MW = still no sun
+    assert story_index(80, 101, 500, 6000, 0, 0) == 5      # above 100 MW = sun is up
+
+
+def test_battery_rules_use_net_flow():
+    # Overnight some batteries store while others release (10 Dec 2026: 67 MW in, 59 out).
+    assert story_index(80, 0, 500, 6000, 67, 59) == 6      # net 8 MW = resting
+    assert story_index(80, 0, 500, 6000, 300, 100) == 2    # net 200 MW in = storing
+    assert story_index(80, 0, 500, 6000, 100, 300) == 3    # net 200 MW out = releasing
+    assert story_index(-5, 0, 500, 6000, 67, 59) == 1      # <= $0 but batteries net resting
+
+
+def test_merge_short_runs_removes_blips_and_keeps_length():
+    blip = [2] * 20 + [5] + [2] * 20
+    assert merge_short_runs(blip, 18) == [2] * 41
+
+
+def test_merge_short_runs_joins_the_longer_neighbour():
+    stories = [6] * 30 + [2] * 5 + [5] * 20
+    assert merge_short_runs(stories, 18) == [6] * 35 + [5] * 20
+
+
+def test_merge_short_runs_at_the_edges():
+    assert merge_short_runs([3] * 2 + [6] * 30, 18) == [6] * 32
+    assert merge_short_runs([6] * 30 + [3] * 2, 18) == [6] * 32
+
+
+def test_merge_short_runs_leaves_long_runs_alone():
+    stories = [6] * 18 + [2] * 18 + [6] * 18
+    assert merge_short_runs(stories, 18) == stories
+
+
+def test_payload_stories_have_no_short_chapters():
+    df = make_day(price=80, coal=6000)
+    df.loc[0:71, "battery_charge_mw"] = [0, 200] * 36      # midnight to 6 am, flips every 5 min
+    stories = build_payload(df, DAY)["story"]
+    assert len(stories) == 288
+    runs, count = [], 1
+    for previous, current in zip(stories, stories[1:]):
+        if current == previous:
+            count += 1
+        else:
+            runs.append(count)
+            count = 1
+    runs.append(count)
+    assert min(runs) >= MIN_STORY_INTERVALS
 
 def test_quiet_day_uses_only_sun_and_night_stories():
     df = make_day(price=80, rooftop=curve(peak=1500), coal=6000)   # never <= $0, no batteries

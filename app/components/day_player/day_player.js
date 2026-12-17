@@ -54,6 +54,21 @@ const SPEED = 90;          // minutes of the day per real second: 1440 / 90 = a 
 const STORY_FADE_MS = 200; // matches the 0.2s transition on .dp-story in day_player.css
 const TOUCH_DEADBAND_PX = 6; // a finger must move this far sideways before it scrubs
 
+// Flowing dots (plan, Task 4 Step 4). Counts and speeds are illustrative, not to scale.
+const DOT = {
+  max: 14,            // most dots on one wire
+  mwPerDot: 450,      // one dot per 450 MW
+  minMw: 40,          // no dots below this
+  baseSpeed: 0.12,    // wire lengths per second, plus...
+  mwPerSpeed: 9000,   // ...one more wire length per second for every 9,000 MW
+  fade: 0.15,         // fade in over the first 15% of the wire, out over the last 15%
+  radius: 2.2,
+};
+const DOT_COLOURS = {
+  solar: COLOURS.solar, windHydro: COLOURS.windHydro, coalGas: "#b8a998",
+  homes: "#dfe6ef", store: COLOURS.store, release: "#9b7be0",
+};
+
 // True when the visitor asked their device for less motion (an accessibility setting).
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -120,7 +135,7 @@ function buildScene(root, data) {
   const overlay = root.querySelector(".dp-overlay");
   sceneSvg.replaceChildren();
   overlay.replaceChildren();
-  const ui = { root, overlay, sceneBox: root.querySelector(".dp-scene"), nodeValue: {}, links: {} };
+  const ui = { root, overlay, sceneBox: root.querySelector(".dp-scene"), nodeValue: {}, links: {}, linkEnds: {} };
 
   // Sky, stars and moon (they fade out by day).
   ui.sky = sceneSvg.appendChild(svg("rect", { x: 0, y: 0, width: 400, height: SCENE_H, fill: COLOURS.nightSky }));
@@ -149,10 +164,21 @@ function buildScene(root, data) {
     const x1 = n.x + ux * (n.r + 3), y1 = n.y + uy * (n.r + 3);
     const x2 = hub.x - ux * (hub.r + 3), y2 = hub.y - uy * (hub.r + 3);
     // Sources flow node -> hub. Homes and (charging) batteries flow hub -> node.
-    const d = name === "homes" || name === "battery" ? `M${x2} ${y2} L${x1} ${y1}` : `M${x1} ${y1} L${x2} ${y2}`;
+    const outward = name === "homes" || name === "battery";
+    const d = outward ? `M${x2} ${y2} L${x1} ${y1}` : `M${x1} ${y1} L${x2} ${y2}`;
     ui.links[name] = sceneSvg.appendChild(svg("path", { d, stroke: COLOURS.wire, "stroke-width": 1.5, fill: "none" }));
+    ui.linkEnds[name] = outward ? { x1: x2, y1: y2, x2: x1, y2: y1 } : { x1, y1, x2, y2 };
   }
-  ui.dots = sceneSvg.appendChild(svg("g"));                         // filled in Task 4
+
+  // Dots: DOT.max circles per wire, made once. moveDots() places or hides them each frame.
+  ui.dots = sceneSvg.appendChild(svg("g"));
+  ui.dotPool = {};
+  ui.phase = {};
+  for (const name of LINKS) {
+    ui.dotPool[name] = Array.from({ length: DOT.max }, () =>
+      ui.dots.appendChild(svg("circle", { r: DOT.radius, opacity: 0 })));
+    ui.phase[name] = 0;
+  }
 
   // Node circles, a ring that shows how full the batteries are, then icons and labels.
   for (const [key, n] of Object.entries(NODES)) {
@@ -313,6 +339,38 @@ function render(ui, data, t) {
   root.querySelector(".dp-timeline").value = Math.round(t / 5) * 5;
 }
 
+// Move the dots on every wire by dt seconds (dt = 0 holds them still).
+// Each wire has one phase (0 to 1) that keeps turning, like a rotating phasor. Its n
+// dots sit 1/n apart around that cycle, like the phases of a polyphase system, so
+// moving the one number moves them all and the spacing never drifts.
+function moveDots(ui, v, dt) {
+  const releasing = v.discharge > v.charge;        // same rule as the battery chip
+  const flows = {
+    solar: v.solar, windHydro: v.wind_hydro, coalGas: v.coal_gas,
+    homes: v.demand + v.rooftop, battery: Math.max(v.charge, v.discharge),
+  };
+  for (const name of LINKS) {
+    const mwNow = flows[name];
+    const n = mwNow < DOT.minMw ? 0 : Math.min(DOT.max, Math.ceil(mwNow / DOT.mwPerDot));
+    const speed = DOT.baseSpeed + mwNow / DOT.mwPerSpeed;
+    ui.phase[name] = (ui.phase[name] + speed * dt) % 1;
+    const e = ui.linkEnds[name];
+    const reverse = name === "battery" && releasing;  // releasing: out of the batteries
+    const colour = name === "battery" ? DOT_COLOURS[releasing ? "release" : "store"] : DOT_COLOURS[name];
+
+    ui.dotPool[name].forEach((dot, k) => {
+      if (k >= n) { dot.setAttribute("opacity", 0); return; }       // spare dot: hidden
+      let f = (ui.phase[name] + (k + 0.5) / n) % 1;                 // how far along the wire
+      if (reverse) f = 1 - f;
+      const edge = Math.min(f, 1 - f) / DOT.fade;                   // fade near both ends
+      dot.setAttribute("cx", e.x1 + (e.x2 - e.x1) * f);
+      dot.setAttribute("cy", e.y1 + (e.y2 - e.y1) * f);
+      dot.setAttribute("fill", colour);
+      dot.setAttribute("opacity", Math.min(1, edge).toFixed(2));
+    });
+  }
+}
+
 // Change the story sentence only when it's a different one: fade out, swap, fade in.
 // render() runs about 60 times a second while playing, so without the index check the
 // sentence would restart its fade every frame.
@@ -373,6 +431,13 @@ function makeScrubbable(on, el, toMinute, scrubTo) {
 // ---------------------------------------------------------------------------
 export default function (component) {
   const { data, parentElement } = component;
+
+  // When the date changes, Streamlit calls this function again on the SAME element with
+  // the new day's data, without running the previous clean-up first (seen in testing:
+  // two loops ran at once and the old one kept playing). So stop the old player
+  // ourselves before starting this one. Only one loop ever runs.
+  parentElement.dayPlayerStop?.();
+
   const root = parentElement.querySelector(".day-player");
   const ui = buildScene(root, data);
   const playButton = root.querySelector(".dp-play");
@@ -387,17 +452,17 @@ export default function (component) {
   // One animation frame. The browser calls this once per screen refresh (about 60 a
   // second) with the current time. dt = real seconds since the last frame, so the day
   // plays at the same speed on a fast laptop and a slow phone.
+  // The loop always runs, because the dots keep flowing while paused. Play only decides
+  // whether the clock moves. (The browser stops calling it while the tab is hidden.)
   function tick(now) {
-    if (lastTime !== null) {
-      const dt = Math.min(0.1, (now - lastTime) / 1000);   // capped: a tab coming back from the
-      t = Math.min(DAY_MINUTES, t + dt * SPEED);           // background mustn't jump hours
+    const dt = lastTime === null ? 0 : Math.min(0.1, (now - lastTime) / 1000);  // capped: a tab
+    lastTime = now;                                                           // coming back mustn't jump hours
+    if (playing) {
+      t = Math.min(DAY_MINUTES, t + dt * SPEED);
+      render(ui, data, t);
+      if (t >= DAY_MINUTES) setPlaying(false);     // midnight: stop at the end of the day
     }
-    lastTime = now;
-    render(ui, data, t);
-    if (t >= DAY_MINUTES) {                        // midnight: stop at the end of the day
-      setPlaying(false);
-      return;
-    }
+    moveDots(ui, valuesAt(data, t), reducedMotion() ? 0 : dt);   // less motion: dots stay still
     frame = requestAnimationFrame(tick);           // ask for the next frame
   }
 
@@ -405,12 +470,6 @@ export default function (component) {
     playing = on;
     playButton.querySelector(".dp-mi").textContent = on ? "pause" : "play_arrow";
     playButton.setAttribute("aria-label", on ? "Pause" : "Play");
-    if (frame !== null) cancelAnimationFrame(frame);
-    frame = null;
-    if (on) {
-      lastTime = null;                             // the first frame only sets the start time
-      frame = requestAnimationFrame(tick);
-    }
   }
 
   // Event listeners. Streamlit may call this function again on the same page (for
@@ -453,13 +512,22 @@ export default function (component) {
     return ((p.x - CHART.left) / (CHART.right - CHART.left)) * DAY_MINUTES;
   }, scrubTo);
 
+  setPlaying(false);                               // the button may still show the old day's pause icon
   render(ui, data, t);
+  frame = requestAnimationFrame(tick);             // start the loop (dots flow from the start)
 
-  // Returned function = clean-up, run by Streamlit before redrawing or removing the
-  // component: stop the animation, the story fade and the listeners.
-  return () => {
+  // Stop this player: the animation loop, the story fade and the listeners.
+  // Kept on the element, so the next call (a new date) can stop it first.
+  function stop() {
     if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
     clearTimeout(ui.storyTimer);
     listeners.abort();
-  };
+    if (parentElement.dayPlayerStop === stop) delete parentElement.dayPlayerStop;
+  }
+  parentElement.dayPlayerStop = stop;
+
+  // Returned function = clean-up, run by Streamlit when it removes the component
+  // (for example, leaving the page).
+  return stop;
 }

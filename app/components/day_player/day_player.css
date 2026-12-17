@@ -25,6 +25,8 @@
   opacity: 0.85;
   transition: opacity 0.2s ease;
 }
+/* While the sentence changes: fade out, swap the text, fade back in (day_player.js setStory). */
+.dp-story.dp-fading { opacity: 0; }
 
 /* Material Symbols is Streamlit's own icon font: the icon is picked by its name as text. */
 .dp-mi {

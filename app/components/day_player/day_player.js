@@ -49,6 +49,13 @@ const SUN_ARC = { x0: 20, y0: 90, cx: 200, cy: -20, x1: 380, y1: 90 }; // a curv
 const CHART = { left: 40, right: 394, top: 8, bottom: 150 };
 
 const ACTIVE_MW = 50;      // same threshold as src/player.py: above this, batteries count as busy
+const SUN_MW = 100;        // same as src/player.py: night-time solar noise reads up to ~30 MW
+const SPEED = 90;          // minutes of the day per real second: 1440 / 90 = a 16-second day
+const STORY_FADE_MS = 200; // matches the 0.2s transition on .dp-story in day_player.css
+const TOUCH_DEADBAND_PX = 6; // a finger must move this far sideways before it scrubs
+
+// True when the visitor asked their device for less motion (an accessibility setting).
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -169,7 +176,7 @@ function buildScene(root, data) {
   ui.pill.textContent = "Power is free";
 
   // Sunrise and sunset for THIS day: the first and last minute with real solar output.
-  const sunny = data.minute.filter((m, i) => data.solar[i] > 20);
+  const sunny = data.minute.filter((m, i) => data.solar[i] > SUN_MW);
   ui.sunrise = sunny.length ? sunny[0] - 15 : 360;
   ui.sunset = sunny.length ? sunny[sunny.length - 1] + 15 : 1110;
   ui.maxSolar = Math.max(1, ...data.solar);
@@ -295,7 +302,7 @@ function render(ui, data, t) {
   price.style.color = free ? COLOURS.red : "";
 
   // Story sentence for this moment (rules decided in src/player.py).
-  root.querySelector(".dp-story").textContent = data.stories[v.story];
+  setStory(ui, data.stories, v.story);
 
   // Chart cursor and timeline.
   const cx = ui.chartX(t);
@@ -306,6 +313,61 @@ function render(ui, data, t) {
   root.querySelector(".dp-timeline").value = Math.round(t / 5) * 5;
 }
 
+// Change the story sentence only when it's a different one: fade out, swap, fade in.
+// render() runs about 60 times a second while playing, so without the index check the
+// sentence would restart its fade every frame.
+function setStory(ui, stories, index) {
+  if (index === ui.storyIndex) return;
+  const first = ui.storyIndex === undefined;
+  ui.storyIndex = index;
+  const el = ui.root.querySelector(".dp-story");
+  clearTimeout(ui.storyTimer);                     // a newer change cancels a half-done one
+  if (first || reducedMotion()) {                  // first draw, or less motion asked for: no fade
+    el.textContent = stories[index];
+    el.classList.remove("dp-fading");
+    return;
+  }
+  el.classList.add("dp-fading");                   // CSS fades it out over 200 ms
+  ui.storyTimer = setTimeout(() => {
+    el.textContent = stories[index];
+    el.classList.remove("dp-fading");              // ...and back in with the new text
+  }, STORY_FADE_MS);
+}
+
+// Drag to scrub on an element (the scene or the chart), with mouse, finger or pen.
+//   on        = the entry point's listener helper (so clean-up removes these too)
+//   toMinute  = turns a pointer event into a minute of the day
+//   scrubTo   = jumps the player to that minute
+// A mouse scrubs as soon as it's pressed. A finger scrubs only after moving
+// TOUCH_DEADBAND_PX sideways, so starting a page scroll on the scene doesn't jump the
+// clock. A finger tap that doesn't move jumps to that time when it lifts.
+// CSS touch-action: pan-y leaves up/down swipes to the browser, which then sends
+// pointercancel, and we let go.
+function makeScrubbable(on, el, toMinute, scrubTo) {
+  let drag = null;                                 // { id, startX, active } while pressed
+
+  on(el, "pointerdown", (e) => {
+    if (e.button !== 0) return;                    // left mouse button or a touch only
+    drag = { id: e.pointerId, startX: e.clientX, active: e.pointerType === "mouse" };
+    el.setPointerCapture(e.pointerId);             // keep getting moves even off the element
+    if (drag.active) scrubTo(toMinute(e));
+  });
+
+  on(el, "pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.active && Math.abs(e.clientX - drag.startX) > TOUCH_DEADBAND_PX) drag.active = true;
+    if (drag.active) scrubTo(toMinute(e));
+  });
+
+  on(el, "pointerup", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.active) scrubTo(toMinute(e));        // a tap: jump there
+    drag = null;
+  });
+
+  on(el, "pointercancel", () => { drag = null; }); // the browser took it for scrolling
+}
+
 // ---------------------------------------------------------------------------
 // Entry point, called by Streamlit.
 // ---------------------------------------------------------------------------
@@ -313,9 +375,91 @@ export default function (component) {
   const { data, parentElement } = component;
   const root = parentElement.querySelector(".day-player");
   const ui = buildScene(root, data);
-  render(ui, data, data.start_minute);                 // open paused at the day's lowest demand
+  const playButton = root.querySelector(".dp-play");
+  const timeline = root.querySelector(".dp-timeline");
+
+  // Player state. t is the only clock: everything on screen is drawn from it.
+  let t = data.start_minute;                       // open paused at the day's lowest demand
+  let playing = false;
+  let frame = null;                                // id of the next animation frame we asked for
+  let lastTime = null;                             // when the previous frame ran, in ms
+
+  // One animation frame. The browser calls this once per screen refresh (about 60 a
+  // second) with the current time. dt = real seconds since the last frame, so the day
+  // plays at the same speed on a fast laptop and a slow phone.
+  function tick(now) {
+    if (lastTime !== null) {
+      const dt = Math.min(0.1, (now - lastTime) / 1000);   // capped: a tab coming back from the
+      t = Math.min(DAY_MINUTES, t + dt * SPEED);           // background mustn't jump hours
+    }
+    lastTime = now;
+    render(ui, data, t);
+    if (t >= DAY_MINUTES) {                        // midnight: stop at the end of the day
+      setPlaying(false);
+      return;
+    }
+    frame = requestAnimationFrame(tick);           // ask for the next frame
+  }
+
+  function setPlaying(on) {
+    playing = on;
+    playButton.querySelector(".dp-mi").textContent = on ? "pause" : "play_arrow";
+    playButton.setAttribute("aria-label", on ? "Pause" : "Play");
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+    if (on) {
+      lastTime = null;                             // the first frame only sets the start time
+      frame = requestAnimationFrame(tick);
+    }
+  }
+
+  // Event listeners. Streamlit may call this function again on the same page (for
+  // example after a rerun), so every listener is tied to one AbortController and
+  // removed in the clean-up below. Otherwise each redraw would add another copy.
+  const listeners = new AbortController();
+  const on = (el, type, fn) => el.addEventListener(type, fn, { signal: listeners.signal });
+
+  on(playButton, "click", () => {
+    if (!playing && t >= DAY_MINUTES) t = 0;       // play at midnight starts the day again
+    setPlaying(!playing);
+  });
+
+  // Dragging the timeline pauses and jumps to that time.
+  on(timeline, "input", () => {
+    setPlaying(false);
+    t = Number(timeline.value);
+    render(ui, data, t);
+  });
+
+  // Jump to a minute: pause, clamp to the day, redraw.
+  function scrubTo(minute) {
+    setPlaying(false);
+    t = Math.min(DAY_MINUTES, Math.max(0, minute));
+    render(ui, data, t);
+  }
+
+  // Scene: its whole width is the whole day.
+  const scene = root.querySelector(".dp-scene");
+  makeScrubbable(on, scene, (e) => {
+    const box = scene.getBoundingClientRect();
+    return ((e.clientX - box.left) / box.width) * DAY_MINUTES;
+  }, scrubTo);
+
+  // Chart: the screen point in the SVG's own units, then the plot area's x maps to minutes,
+  // so the cursor lands right under the pointer.
+  const chartSvg = root.querySelector(".dp-chart-svg");
+  makeScrubbable(on, chartSvg, (e) => {
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(chartSvg.getScreenCTM().inverse());
+    return ((p.x - CHART.left) / (CHART.right - CHART.left)) * DAY_MINUTES;
+  }, scrubTo);
+
+  render(ui, data, t);
 
   // Returned function = clean-up, run by Streamlit before redrawing or removing the
-  // component. Task 4 stops the animation loop here.
-  return () => {};
+  // component: stop the animation, the story fade and the listeners.
+  return () => {
+    if (frame !== null) cancelAnimationFrame(frame);
+    clearTimeout(ui.storyTimer);
+    listeners.abort();
+  };
 }

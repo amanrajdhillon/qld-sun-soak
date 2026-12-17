@@ -165,7 +165,7 @@
   position: absolute;
   font-size: 11px;
   line-height: 1;
-  opacity: 0.6;
+  opacity: 0.7;                 /* 0.6 gave 4.3:1 in light mode, under the 4.5:1 for small text */
   white-space: nowrap;
 }
 
